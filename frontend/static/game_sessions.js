@@ -47,6 +47,7 @@ import {
     mapScroll: document.getElementById("map-scroll"),
     mapCanvas: document.getElementById("map-canvas"),
     mapScale: document.querySelector(".map-scale-control"),
+    crosswordLoading: document.getElementById("crossword-loading"),
     overlay: document.getElementById("map-overlay"),
     victoryTrainOverlay: document.getElementById("victory-train-overlay"),
     victoryOverlay: document.getElementById("victory-overlay"),
@@ -1050,10 +1051,12 @@ import {
     state.busy = true;
     clearMessage();
     updateRouteControls();
+    el.crosswordLoading.hidden = false;
     try {
       const result = await apiRequest("/game/route/", {
         method: "POST", body: JSON.stringify({ session_id: sessionId, route_ids: routeIds }),
       });
+      el.crosswordLoading.hidden = true;
       if (requestEpoch !== state.epoch || String(result.session?.id) !== String(sessionId)) return;
       storageRemove(`railway:draft-route:${sessionId}`);
       if (!applySnapshot(result, requestEpoch)) {
@@ -1082,6 +1085,7 @@ import {
         showMessage(error.message);
       }
     } finally {
+      el.crosswordLoading.hidden = true;
       if (requestEpoch === state.epoch) {
         state.busy = false;
         updateRouteControls();

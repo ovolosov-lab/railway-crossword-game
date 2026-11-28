@@ -68,6 +68,14 @@
         </aside>
 
         <section class="map-panel" aria-label="{{ map_panel }}">
+          <div
+            class="crossword-loading"
+            id="crossword-loading"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            hidden
+          >{{ crossword_creating }}</div>
           <div class="map-toolbar">
             <a class="brand map-brand" href="/" aria-label="{{ aria_label_main }}">
               <!-- <span class="brand-mark" aria-hidden="true">🛤️</span> -->

@@ -15,7 +15,8 @@ REQUIRED_SECTIONS = ("html", "js", "api")
 REQUIRED_KEYS = {
     "html": frozenset(
         {
-            "html_title", "subtitle", "game_title", "intro", "game_loading", "loading", "auto_route",
+            "html_title", "subtitle", "game_title", "intro", "game_loading",
+            "crossword_creating", "loading", "auto_route",
             "join_button", "surrender_button", "confirm_route_button", "leaderboard_title",
             "participant_count", "leaderboard_empty", "map_panel", "aria_label_main",
             "game_title2", "game_user", "map_help", "map_scroll", "aria_label_cities",
