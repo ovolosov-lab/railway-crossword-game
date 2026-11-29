@@ -910,7 +910,7 @@ import {
       // train.png (148x39) faces left: mirror it so the nose leads on
       // rightward travel; the flip flag below re-orients it on the
       // angle-normalized segments.
-      const height = 61;
+      const height = 58;
       const width = Math.round(height * 148 / 39);
       train = svgElement("image", {
         class: "victory-train",
