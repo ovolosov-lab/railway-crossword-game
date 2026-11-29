@@ -31,6 +31,7 @@
             <h2 id="player-state">{{ loading }}</h2>
             <p id="player-description"></p>
             <p class="player-score" id="player-score" hidden></p>
+            <p class="session-summary" id="session-summary" hidden>{{ session_summary_label }} <span id="session-summary-text"></span></p>
             <div class="assigned-cities" id="assigned-cities" hidden></div>
             <p class="route-progress" id="route-progress" hidden>
               <span id="route-progress-text"></span>
@@ -176,6 +177,20 @@
         </div>
       </form>
     </dialog> 
+
+    <dialog class="word-dialog mini-crossword-dialog" id="mini-crossword-dialog" aria-labelledby="mini-crossword-title">
+      <div class="word-dialog-content mini-crossword-content">
+        <div class="word-dialog-heading">
+          <div>
+            <p class="eyebrow">{{ mini_crossword_title }}</p>
+            <h2 id="mini-crossword-title">{{ mini_crossword_title }}</h2>
+          </div>
+          <button class="dialog-close" id="close-mini-crossword" type="button" aria-label="{{ close }}">×</button>
+        </div>
+        <p class="mini-crossword-route" id="mini-crossword-route"></p>
+        <div class="mini-grid" id="mini-grid"></div>
+      </div>
+    </dialog>
 
     <div id="emojiBlock" class="hidden">👏</div>
   </body>

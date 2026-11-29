@@ -35,6 +35,9 @@ from app.continuous_schemas import (
     HintProjection,
     HintRequest,
     HintResponse,
+    MiniCrosswordGrid,
+    MiniCrosswordResponse,
+    MiniCrosswordWord,
     PlayerProjection,
     RouteRequest,
     RouteResponse,
@@ -86,13 +89,14 @@ from app.game_sessions import (
     VictoryFinishing,
 )
 from app.game_victories import GameVictories
+from app.mini_crossword import MiniCrosswordLayout
 from app.models import City, DictionaryWord, GameResult, Route, User
 from app.route_paths import (
     eligible_city_pairs,
     find_random_route_path,
     is_continuous_path,
 )
-from app.schemas import LeaderboardEntry, RouteRead
+from app.schemas import LeaderboardEntry, PositiveId, RouteRead
 from app.security import get_current_user, require_csrf_token
 from app.victory_results import VictoryResultConflict
 
@@ -302,7 +306,7 @@ async def _leaderboard(db: AsyncSession) -> list[LeaderboardEntry]:
     )
     rows = await db.execute(
         select(User.username, User.score)
-        .where(winner_exists, User.username != "test")
+        .where(winner_exists, User.username != "test", User.username != "administrator")
         .order_by(User.score.desc(), User.username.asc(), User.id.asc())
     )
     return [LeaderboardEntry(username=name, score=score) for name, score in rows.all()]
@@ -896,4 +900,62 @@ async def sync_game(
         session=_session_projection(session),
         player=_player_projection(session, route=True),
         crossword=crossword,
+    )
+
+
+# --- mini-crossword of one route ----------------------------------------------
+
+
+def _mini_grid(
+    route_id: int, layout: MiniCrosswordLayout, user_id: UUID
+) -> MiniCrosswordGrid:
+    """Project a server-side layout; unsolved word texts never leave this function."""
+    words = []
+    for placed in layout.words:
+        stored = placed.payload
+        values: dict[str, object] = {
+            "placement_id": stored.placement_id,
+            "x": placed.x,
+            "y": placed.y,
+            "direction": placed.direction,
+            "letter_count": placed.length,
+            "definition": stored.definition,
+            "is_guessed": stored.solved_by is not None,
+            "guessed_by_me": stored.solved_by == user_id,
+        }
+        if stored.solved_by is not None:
+            values["word_text"] = stored.word_text
+        words.append(MiniCrosswordWord(**values))
+    return MiniCrosswordGrid(
+        route_id=route_id,
+        width=layout.width,
+        height=layout.height,
+        crossings=layout.crossings,
+        islands=layout.islands,
+        words=words,
+    )
+
+
+@router.get("/mini-crossword/", response_model=MiniCrosswordResponse, **_RESPONSE_OPTIONS)
+async def get_mini_crossword(
+    request: Request,
+    response: Response,
+    session_id: Annotated[UUID, Query()],
+    route_id: Annotated[PositiveId, Query()],
+    user: Annotated[User, Depends(get_current_user)],
+) -> MiniCrosswordResponse:
+    """Grid coordinates of every word on one route, for the city-dialog puzzle."""
+    response.headers["Cache-Control"] = "no-store"
+    services = _services(request)
+    with _storage_errors(request):
+        stored = await services.sessions.restore(user.id)
+        if stored is None or stored.id != session_id:
+            raise _error(request, "session_not_found", status.HTTP_404_NOT_FOUND)
+        if route_id not in stored.route_ids:
+            raise _error(request, "route_not_found", status.HTTP_404_NOT_FOUND, stored)
+        session, layout = await services.segments.mini_crossword(user.id, session_id, route_id)
+    return MiniCrosswordResponse(
+        session=_session_projection(session),
+        player=_player_projection(session, route=True),
+        mini_crossword=_mini_grid(route_id, layout, user.id),
     )

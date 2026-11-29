@@ -32,6 +32,8 @@ import {
     card: document.getElementById("player-card"),
     description: document.getElementById("player-description"),
     score: document.getElementById("player-score"),
+    sessionSummary: document.getElementById("session-summary"),
+    sessionSummaryText: document.getElementById("session-summary-text"),
     cities: document.getElementById("assigned-cities"),
     progress: document.getElementById("route-progress"),
     progressText: document.getElementById("route-progress-text"),
@@ -66,6 +68,10 @@ import {
     firstHint: document.getElementById("first-letter-hint"),
     lastHint: document.getElementById("last-letter-hint"),
     closeDialog: document.getElementById("close-word-dialog"),
+    miniDialog: document.getElementById("mini-crossword-dialog"),
+    miniRoute: document.getElementById("mini-crossword-route"),
+    miniGrid: document.getElementById("mini-grid"),
+    miniClose: document.getElementById("close-mini-crossword"),
   };
   el.join.dataset.joinLabel = t("start_game", el.join.textContent.trim());
 
@@ -84,6 +90,15 @@ import {
     victoryTimer: null,
     victoryConfettiTimer: null,
     victoryFrame: null,
+    solvedSegmentFrame: null,
+    solvedSegmentQueue: [],
+    solvedSegmentAnimating: false,
+    animatedSolvedRouteIds: new Set(),
+    summarizedRouteIds: new Set(),
+    miniLayout: null,
+    miniRouteLabel: "",
+    miniBusy: false,
+    pendingVictoryCelebration: false,
     santaTrainSessionId: null,
   };
 
@@ -269,6 +284,205 @@ import {
     return words.length > 0 && words.every((placement) => placement.is_guessed);
   }
 
+  function solvedRouteIds(placements = snapshot.crossword) {
+    const wordsByRoute = new Map();
+    for (const placement of placements) {
+      const routeId = Number(placement.route_id);
+      if (!wordsByRoute.has(routeId)) wordsByRoute.set(routeId, []);
+      wordsByRoute.get(routeId).push(placement);
+    }
+    return new Set([...wordsByRoute]
+      .filter(([, words]) => words.length > 0 && words.every((word) => word.is_guessed))
+      .map(([routeId]) => routeId));
+  }
+
+  function rememberSolvedSegments(animate) {
+    for (const routeId of solvedRouteIds()) {
+      if (state.animatedSolvedRouteIds.has(routeId)) continue;
+      state.animatedSolvedRouteIds.add(routeId);
+      if (animate) state.solvedSegmentQueue.push(routeId);
+    }
+    if (animate) playNextSolvedSegmentTrain();
+  }
+
+  function formatWordsSolved(count) {
+    const form = pluralRules.select(count);
+    const template = t(`summary_words_solved_${form}`, t("summary_words_solved_other"));
+    return template.replace("{count}", numberFormat.format(count));
+  }
+
+  function updateSessionSummary() {
+    if (!el.sessionSummary || !el.sessionSummaryText) return;
+    const player = snapshot.player;
+    if (player?.state === "won") {
+      const routeIds = new Set((player.route_ids || []).map(Number));
+      const words = snapshot.crossword.filter((placement) => routeIds.has(Number(placement.route_id)));
+      const solved = words.filter((placement) => placement.is_guessed).length;
+      el.sessionSummaryText.textContent = words.length
+        ? `${t("summary_route_label")} · ${formatWordsSolved(solved)} · `
+          + `${t("session_score")}: ${numberFormat.format(Math.max(0, Number(player.session_score) || 0))}`
+        : "";
+      el.sessionSummary.hidden = !words.length;
+      return;
+    }
+    for (const routeId of solvedRouteIds()) {
+      if (state.summarizedRouteIds.has(routeId)) continue;
+      state.summarizedRouteIds.add(routeId);
+      const route = routeById(routeId);
+      const source = route && cityById(route.source_city_id);
+      const target = route && cityById(route.target_city_id);
+      const words = snapshot.crossword.filter((placement) => Number(placement.route_id) === routeId);
+      const label = source && target
+        ? `${t("summary_segment_label")} ${source.name} — ${target.name}`
+        : t("summary_segment_label");
+      el.sessionSummaryText.textContent = `${label} · ${formatWordsSolved(words.length)} · `
+        + `${t("session_score")}: ${numberFormat.format(Math.max(0, Number(player?.session_score) || 0))}`;
+      el.sessionSummary.hidden = false;
+    }
+  }
+
+  function resetSessionSummary() {
+    state.summarizedRouteIds.clear();
+    if (!el.sessionSummary || !el.sessionSummaryText) return;
+    el.sessionSummaryText.textContent = "";
+    el.sessionSummary.hidden = true;
+  }
+
+  // --- mini-crossword dialog of a route segment ---------------------------------
+
+  function miniCrosswordSourceCityIds() {
+    if (snapshot.player?.state !== "playing") return new Set();
+    const routeIds = (snapshot.player.route_ids || []).map(Number);
+    const cityPath = buildCityPath(snapshot.player.source_city_id, routeIds);
+    const sourceIds = new Set();
+    for (let index = 0; index < routeIds.length && index + 1 < cityPath.length; index += 1) {
+      sourceIds.add(Number(cityPath[index]));
+    }
+    return sourceIds;
+  }
+
+  function outgoingSegmentsForCity(cityId) {
+    const player = snapshot.player;
+    const routeIds = (player?.route_ids || []).map(Number);
+    const cityPath = buildCityPath(player?.source_city_id, routeIds);
+    const segments = [];
+    for (let index = 0; index < routeIds.length && index + 1 < cityPath.length; index += 1) {
+      if (Number(cityPath[index]) !== cityId) continue;
+      const from = cityById(cityPath[index]);
+      const to = cityById(cityPath[index + 1]);
+      if (from && to) segments.push({ routeId: routeIds[index], from, to });
+    }
+    return segments;
+  }
+
+  function openMiniCrosswordForCity(cityId, event) {
+    if (snapshot.player?.state !== "playing") return;
+    const segments = outgoingSegmentsForCity(cityId);
+    if (!segments.length) return;
+    let chosen = segments[0];
+    if (segments.length > 1 && event) {
+      const group = event.target.closest("[data-city-id]");
+      const circle = group && group.querySelector("circle");
+      const rect = circle && circle.getBoundingClientRect();
+      const vx = rect ? event.clientX - (rect.left + rect.width / 2) : 0;
+      const vy = rect ? event.clientY - (rect.top + rect.height / 2) : 0;
+      if (vx || vy) {
+        // The map scales uniformly, so screen and map vectors share angles: pick
+        // the outgoing segment that best matches the side of the city clicked.
+        let bestScore = -Infinity;
+        for (const segment of segments) {
+          const dx = Number(segment.to.left) - Number(segment.from.left);
+          const dy = Number(segment.to.top) - Number(segment.from.top);
+          const score = vx * dx + vy * dy;
+          if (score > bestScore) {
+            bestScore = score;
+            chosen = segment;
+          }
+        }
+      }
+    }
+    void openMiniCrossword(chosen);
+  }
+
+  async function openMiniCrossword(segment) {
+    if (state.miniBusy) return;
+    const sessionId = snapshot.session?.id;
+    if (!sessionId) return;
+    state.miniBusy = true;
+    try {
+      const query = `session_id=${encodeURIComponent(sessionId)}&route_id=${segment.routeId}`;
+      const result = await apiRequest(`/game/mini-crossword/?${query}`);
+      if (snapshot.session?.id !== sessionId) return;
+      state.miniLayout = result.mini_crossword || null;
+      state.miniRouteLabel = `${segment.from.name} — ${segment.to.name}`;
+      renderMiniCrossword();
+      el.miniDialog.showModal();
+    } catch (error) {
+      showMessage(error.message);
+    } finally {
+      state.miniBusy = false;
+    }
+  }
+
+  function renderMiniCrossword() {
+    const layout = state.miniLayout;
+    if (!layout || !el.miniGrid) return;
+    el.miniRoute.textContent = state.miniRouteLabel || "";
+    const byPlacementId = new Map(
+      snapshot.crossword.map((placement) => [String(placement.placement_id), placement]),
+    );
+    const cells = new Map();
+    for (const word of layout.words || []) {
+      const placement = byPlacementId.get(String(word.placement_id));
+      const revealed = placement?.is_guessed && placement.word_text
+        ? Array.from(placement.word_text)
+        : null;
+      const letterCount = Number(word.letter_count);
+      let firstHint = null;
+      let lastHint = null;
+      for (const hint of placement?.hints || []) {
+        if (hint.hint_type === "first_letter") firstHint = hint.value.toLocaleUpperCase(locale);
+        if (hint.hint_type === "last_letter") lastHint = hint.value.toLocaleUpperCase(locale);
+      }
+      for (let index = 0; index < letterCount; index += 1) {
+        const x = word.direction === "across" ? word.x + index : word.x;
+        const y = word.direction === "across" ? word.y : word.y + index;
+        const key = `${x},${y}`;
+        if (!cells.has(key)) cells.set(key, { letter: null, placementId: null });
+        const cell = cells.get(key);
+        let letter = revealed ? revealed[index] : null;
+        if (!letter && index === 0) letter = firstHint;
+        if (!letter && index === letterCount - 1) letter = lastHint;
+        if (letter && !cell.letter) cell.letter = letter;
+        if (!cell.placementId && placement && !placement.is_guessed) {
+          cell.placementId = word.placement_id;
+        }
+      }
+    }
+    el.miniGrid.style.gridTemplateColumns = `repeat(${layout.width}, 34px)`;
+    el.miniGrid.replaceChildren();
+    for (let y = 0; y < layout.height; y += 1) {
+      for (let x = 0; x < layout.width; x += 1) {
+        const cell = cells.get(`${x},${y}`);
+        const node = document.createElement("div");
+        node.className = "mini-cell";
+        if (!cell) {
+          node.classList.add("is-blank");
+        } else {
+          if (cell.letter) {
+            node.classList.add("is-filled");
+            node.textContent = cell.letter;
+          }
+          if (cell.placementId) {
+            node.classList.add("is-clickable");
+            node.dataset.miniPlacementId = cell.placementId;
+          }
+        }
+        el.miniGrid.append(node);
+      }
+    }
+  }
+
   function drawCrossword() {
     const layer = svgElement("g", { "aria-label": t("crossword_cells") });
     const crossingLetters = revealedCrossingLetters(snapshot.crossword);
@@ -361,6 +575,7 @@ import {
       routeLayer.append(line);
     }
 
+    const miniSourceCityIds = miniCrosswordSourceCityIds();
     for (const city of state.cities) {
       const left = Number(city.left);
       const top = Number(city.top);
@@ -368,7 +583,21 @@ import {
       if (Number(city.id) === Number(snapshot.player?.source_city_id)) classes.push("is-start");
       if (Number(city.id) === Number(snapshot.player?.target_city_id)) classes.push("is-target");
       if (visited.has(Number(city.id))) classes.push("is-visited");
-      const group = svgElement("g", { "aria-label": city.name, "data-city-id": city.id });
+      const isMiniSource = miniSourceCityIds.has(Number(city.id));
+      if (isMiniSource) classes.push("is-mini-source");
+      const group = svgElement("g", {
+        "aria-label": isMiniSource ? `${city.name} — ${t("mini_city_hint")}` : city.name,
+        "data-city-id": city.id,
+        ...(isMiniSource ? { role: "button", tabindex: "0", class: "is-mini-source" } : {}),
+      });
+      if (isMiniSource) {
+        group.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openMiniCrosswordForCity(Number(city.id), null);
+          }
+        });
+      }
       group.append(svgElement("circle", { cx: left, cy: top, r: 18, class: classes.join(" ") }));
       const label = svgElement("text", {
         x: left > 3600 ? left - 24 : left + 24,
@@ -528,6 +757,11 @@ import {
     state.selectedCityIds = [];
     state.activePlacementId = null;
     state.santaTrainSessionId = null;
+    state.animatedSolvedRouteIds.clear();
+    resetSessionSummary();
+    state.miniLayout = null;
+    state.miniRouteLabel = "";
+    if (el.miniDialog?.open) el.miniDialog.close();
     if (el.wordDialog.open) el.wordDialog.close();
     el.victoryOverlay.hidden = true;
     clearVictoryTimers();
@@ -536,6 +770,7 @@ import {
 
   function clearVictoryTimers() {
     if (state.victoryFrame !== null) window.cancelAnimationFrame(state.victoryFrame);
+    clearSolvedSegmentAnimations();
     if (state.victoryTimer !== null) window.clearTimeout(state.victoryTimer);
     if (state.victoryConfettiTimer !== null) window.clearInterval(state.victoryConfettiTimer);
     state.victoryFrame = null;
@@ -551,6 +786,27 @@ import {
     el.victoryAudio.onended = null;
     el.victoryAudio.pause();
     el.victoryAudio.currentTime = 0;
+  }
+
+  function cancelSolvedSegmentTrain() {
+    if (state.solvedSegmentFrame !== null) {
+      window.cancelAnimationFrame(state.solvedSegmentFrame);
+      el.victoryTrainOverlay.replaceChildren();
+    }
+    state.solvedSegmentFrame = null;
+    state.solvedSegmentQueue = [];
+    state.solvedSegmentAnimating = false;
+  }
+
+  function clearSolvedSegmentAnimations() {
+    if (state.solvedSegmentFrame !== null) {
+      window.cancelAnimationFrame(state.solvedSegmentFrame);
+      el.victoryTrainOverlay.replaceChildren();
+    }
+    state.solvedSegmentFrame = null;
+    state.solvedSegmentQueue = [];
+    state.solvedSegmentAnimating = false;
+    state.pendingVictoryCelebration = false;
   }
 
   function showVictoryCelebration() {
@@ -614,7 +870,7 @@ import {
     showVictoryCelebration();
   }
 
-  function animateVictoryTrain() {
+  function playerRouteSegments() {
     const player = snapshot.player;
     const routeIds = player?.route_ids || [];
     const cityPath = buildCityPath(player?.source_city_id, routeIds);
@@ -628,27 +884,57 @@ import {
       const targetX = Number(target.left);
       const targetY = Number(target.top);
       const length = Math.hypot(targetX - sourceX, targetY - sourceY);
-      if (length > 0) segments.push({ sourceX, sourceY, targetX, targetY, length });
+      if (length > 0) {
+        segments.push({
+          routeId: Number(routeIds[index]),
+          sourceX,
+          sourceY,
+          targetX,
+          targetY,
+          length,
+        });
+      }
     }
+    return segments;
+  }
 
+  function animateTrainAcrossSegments(segments, trainText, duration, frameKey, onComplete, trainImage = null) {
     const mapScale = el.victoryTrainOverlay.getBoundingClientRect().width / 4000;
     if (!segments.length || !mapScale) {
-      finishVictoryTrain();
+      onComplete();
       return;
     }
 
-    const train = svgElement("text", {
-      class: "victory-train",
-      "font-size": 54,
-      "text-anchor": "middle",
-      "dominant-baseline": "central",
-      "aria-hidden": "true",
-    });
-    train.textContent = "🚃🚃";
+    let train;
+    if (trainImage) {
+      // train.png (148x39) faces left: mirror it so the nose leads on
+      // rightward travel; the flip flag below re-orients it on the
+      // angle-normalized segments.
+      const height = 61;
+      const width = Math.round(height * 148 / 39);
+      train = svgElement("image", {
+        class: "victory-train",
+        href: trainImage,
+        width,
+        height,
+        x: -width / 2,
+        y: -height / 2,
+        preserveAspectRatio: "xMidYMid meet",
+        "aria-hidden": "true",
+      });
+    } else {
+      train = svgElement("text", {
+        class: "victory-train",
+        "font-size": 54,
+        "text-anchor": "middle",
+        "dominant-baseline": "central",
+        "aria-hidden": "true",
+      });
+      train.textContent = trainText;
+    }
     el.victoryTrainOverlay.replaceChildren(train);
 
     const totalLength = segments.reduce((sum, segment) => sum + segment.length, 0);
-    const duration = Math.max(3300, Math.min(7500, segments.length * 1050));
     const sideOffset = 12;
     let startTime = null;
     const moveTrain = (timestamp) => {
@@ -670,20 +956,92 @@ import {
       const centerX = segment.sourceX + dx * segmentProgress;
       const centerY = segment.sourceY + dy * segmentProgress;
       let angle = Math.atan2(dy, dx) * 180 / Math.PI;
-      if (angle > 90) angle -= 180;
-      else if (angle < -90) angle += 180;
+      let reversed = false;
+      if (angle > 90) {
+        angle -= 180;
+        reversed = true;
+      } else if (angle < -90) {
+        angle += 180;
+        reversed = true;
+      }
       const x = centerX - dy / segment.length * sideOffset;
       const y = centerY + dx / segment.length * sideOffset;
-      train.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
+      // Image trains keep their nose first: they natively face left, so mirror
+      // by default and un-mirror on the normalized (reversed) segments.
+      const scaleX = trainImage ? (reversed ? 1 : -1) : 1;
+      train.setAttribute("transform", `translate(${x} ${y}) rotate(${angle}) scale(${scaleX} 1)`);
 
       if (progress < 1) {
-        state.victoryFrame = window.requestAnimationFrame(moveTrain);
+        state[frameKey] = window.requestAnimationFrame(moveTrain);
       } else {
         train.remove();
-        finishVictoryTrain();
+        state[frameKey] = null;
+        onComplete();
       }
     };
-    state.victoryFrame = window.requestAnimationFrame(moveTrain);
+    state[frameKey] = window.requestAnimationFrame(moveTrain);
+  }
+
+  function playNextSolvedSegmentTrain() {
+    if (state.solvedSegmentAnimating) return;
+    // Segment trains (and the deferred victory) wait behind the mini-crossword
+    // dialog, so their animation is never hidden by the modal.
+    if (el.miniDialog?.open) return;
+    if (snapshot.player?.state === "won") {
+      // Once the game is won, the whole-route victory train replaces the
+      // little segment trains entirely.
+      state.solvedSegmentQueue = [];
+      if (state.pendingVictoryCelebration) {
+        state.pendingVictoryCelebration = false;
+        celebrateVictory();
+      }
+      return;
+    }
+    if (!state.solvedSegmentQueue.length) {
+      if (state.pendingVictoryCelebration) {
+        state.pendingVictoryCelebration = false;
+        celebrateVictory();
+      }
+      return;
+    }
+    if (!["playing", "finishing", "won"].includes(snapshot.player?.state)) {
+      clearSolvedSegmentAnimations();
+      return;
+    }
+
+    const routeId = state.solvedSegmentQueue.shift();
+    const segment = playerRouteSegments().find((item) => item.routeId === routeId);
+    if (!segment) {
+      playNextSolvedSegmentTrain();
+      return;
+    }
+
+    state.solvedSegmentAnimating = true;
+    const returnSegment = {
+      ...segment,
+      sourceX: segment.targetX,
+      sourceY: segment.targetY,
+      targetX: segment.sourceX,
+      targetY: segment.sourceY,
+    };
+    animateTrainAcrossSegments(
+      [segment, returnSegment],
+      "🚃",
+      2100,
+      "solvedSegmentFrame",
+      () => {
+        state.solvedSegmentAnimating = false;
+        playNextSolvedSegmentTrain();
+      },
+    );
+  }
+
+  function animateVictoryTrain() {
+    const segments = playerRouteSegments();
+    const duration = Math.max(3300, Math.min(7500, segments.length * 1050));
+    animateTrainAcrossSegments(
+      segments, "", duration, "victoryFrame", finishVictoryTrain, "/static/img/train.png",
+    );
   }
 
   function celebrateVictory() {
@@ -696,6 +1054,7 @@ import {
   function applySnapshot(incoming, expectedEpoch, options = {}) {
     if (expectedEpoch !== state.epoch) return false;
     const previousPlayerState = snapshot.player?.state;
+    const previousSessionId = snapshot.session?.id == null ? null : String(snapshot.session.id);
     if (incoming && !incoming.session && snapshot.session && options.clearMissingSession) {
       const expectedId = options.expectedSessionId;
       if (!expectedId || String(expectedId) !== String(snapshot.session.id)) return false;
@@ -707,6 +1066,12 @@ import {
     snapshot.session = merged.session || null;
     snapshot.player = merged.player || { state: "watching_stats", session_score: 0 };
     snapshot.crossword = merged.crossword || [];
+    const currentSessionId = snapshot.session?.id == null ? null : String(snapshot.session.id);
+    if (currentSessionId !== previousSessionId) {
+      clearSolvedSegmentAnimations();
+      state.animatedSolvedRouteIds.clear();
+      resetSessionSummary();
+    }
     if (incoming?.player?.state === "selecting_route" && !Array.isArray(incoming.crossword)) {
       snapshot.crossword = [];
     }
@@ -724,8 +1089,20 @@ import {
       if (snapshot.session?.id) storageRemove(`railway:draft-route:${snapshot.session.id}`);
     }
     renderPlayer();
+    rememberSolvedSegments(
+      options.live !== false && ["playing", "finishing", "won"].includes(snapshot.player.state),
+    );
+    updateSessionSummary();
+    if (el.miniDialog?.open) renderMiniCrossword();
     if (snapshot.player.state === "won" && previousPlayerState === "playing" && options.live !== false) {
-      celebrateVictory();
+      // The whole-route victory train replaces the last segment's little
+      // train — cancel it and go straight to the finale.
+      cancelSolvedSegmentTrain();
+      if (el.miniDialog?.open) {
+        state.pendingVictoryCelebration = true;
+      } else {
+        celebrateVictory();
+      }
     }
     if (snapshot.player.state === "won" && previousPlayerState !== "won" && options.live !== false) {
       void refreshStats();
@@ -901,6 +1278,11 @@ import {
       clickX = event.pageX;
       clickY = event.pageY;      
       openPlacementDialog(word.getAttribute("data-placement-id"));
+      return;
+    }
+    const cityGroup = event.target.closest("[data-city-id]");
+    if (cityGroup?.classList.contains("is-mini-source")) {
+      openMiniCrosswordForCity(Number(cityGroup.getAttribute("data-city-id")), event);
       return;
     }
     const line = event.target.closest("[data-route-id]");
@@ -1117,6 +1499,21 @@ import {
         body: JSON.stringify({ session_id: sessionId, placement_id: placement.placement_id, answer: el.answer.value }),
       });
       if (requestEpoch !== state.epoch || String(result.session?.id) !== String(sessionId)) return;
+      if (result.guess?.revealed_word) {
+        const revealPlacement = (item) => item.placement_id === placement.placement_id
+          ? {
+            ...item,
+            is_guessed: true,
+            guessed_by_me: result.guess.result === "correct",
+            word_text: result.guess.revealed_word,
+          }
+          : item;
+        if (Array.isArray(result.crossword)) {
+          result.crossword = result.crossword.map(revealPlacement);
+        } else {
+          result.crossword = snapshot.crossword.map(revealPlacement);
+        }
+      }
       if (!applySnapshot(result, requestEpoch)) {
         await reloadSessionSnapshot(requestEpoch, sessionId);
         return;
@@ -1131,6 +1528,9 @@ import {
           current.word_text = result.guess.revealed_word;
         }
         drawMap();
+        rememberSolvedSegments(true);
+        updateSessionSummary();
+        if (el.miniDialog?.open) renderMiniCrossword();
         setFeedback(el.wordFeedback, `${t("answer")}: ${result.guess.revealed_word}`, "success");
         if (result.guess.result === "already_solved") {
           showMessage(t("already_solved"), "success");
@@ -1149,7 +1549,11 @@ import {
         if (result.player.state === "finishing") startSyncPolling();
       }
     } catch (error) {
-      if (requestEpoch === state.epoch) {
+      // Same staleness guard as hints: a rejection that arrives after the game
+      // left "playing" belongs to a finished round and must not re-render the
+      // page over the victory animation.
+      const staleResponse = snapshot.player?.state !== "playing";
+      if (requestEpoch === state.epoch && !staleResponse) {
         if (!applyErrorProjection(error, requestEpoch, sessionId)) {
           void reloadSessionSnapshot(requestEpoch, sessionId).catch(() => {});
           return;
@@ -1193,6 +1597,7 @@ import {
           value: result.hint.value.toLocaleUpperCase(locale),
         });
         current.hints = hints;
+        if (el.miniDialog?.open) renderMiniCrossword();
         const charged = Math.max(0, Number(result.hint.points_charged) || 0);
         setFeedback(el.hintFeedback, charged
           ? `${t("deducted")}: ${numberFormat.format(charged)}`
@@ -1201,7 +1606,11 @@ import {
         setFeedback(el.hintFeedback, t("hint_unavailable"), "error");
       }
     } catch (error) {
-      if (requestEpoch === state.epoch) {
+      // The game may have ended while the request was in flight (the winning
+      // guess landed first): a late rejection is stale by definition, so drop
+      // it instead of re-rendering over the victory celebration.
+      const staleResponse = snapshot.player?.state !== "playing";
+      if (requestEpoch === state.epoch && !staleResponse) {
         if (error.code === "insufficient_points") {
           setFeedback(el.hintFeedback, error.message, "error");
           return;
@@ -1313,8 +1722,8 @@ import {
 
       const randomIndex = Math.floor(Math.random() * images.length);
       emojiBlock.innerHTML = images[randomIndex];
-      emojiBlock.style.left = `${clickX+15}px`;
-      emojiBlock.style.top = `${clickY+15}px`;
+      emojiBlock.style.left = `${clickX+20}px`;
+      emojiBlock.style.top = `${clickY+20}px`;
       emojiBlock.classList.remove('hidden');
 
       setTimeout(() => {
@@ -1331,6 +1740,15 @@ import {
       event.preventDefault();
       openPlacementDialog(event.target.getAttribute("data-placement-id"));
     }
+  });
+  el.miniGrid?.addEventListener("click", (event) => {
+    const cell = event.target.closest("[data-mini-placement-id]");
+    if (cell) openPlacementDialog(cell.dataset.miniPlacementId);
+  });
+  el.miniClose?.addEventListener("click", () => el.miniDialog.close());
+  el.miniDialog?.addEventListener("close", () => {
+    // Resume the segment trains (and the deferred victory) hidden behind the modal.
+    playNextSolvedSegmentTrain();
   });
   el.join.addEventListener("click", joinGame);
   el.surrender.addEventListener("click", surrender);

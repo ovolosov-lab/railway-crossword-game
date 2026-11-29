@@ -159,6 +159,62 @@
   font-weight: 750;
 }
 
+.player-card .session-summary {
+  color: #5145e5;
+}
+
+.mini-crossword-content {
+  padding: 22px;
+}
+
+.mini-crossword-route {
+  margin: 0 0 14px;
+  font-weight: 600;
+  color: #263d35;
+}
+
+.mini-grid {
+  display: grid;
+  gap: 3px;
+  justify-content: center;
+  margin: 0 auto;
+  padding-bottom: 4px;
+}
+
+.mini-cell {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #cfdcd2;
+  border-radius: 6px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #263d35;
+  background: #fff;
+  user-select: none;
+}
+
+.mini-cell.is-blank {
+  visibility: hidden;
+}
+
+.mini-cell.is-clickable {
+  cursor: pointer;
+}
+
+.mini-cell.is-clickable:hover {
+  border-color: #5145e5;
+  box-shadow: 0 0 0 2px rgb(81 69 229 / 25%);
+}
+
+.mini-cell.is-filled {
+  background: #eef7f0;
+  border-color: #9ecfae;
+  color: #1f7a4d;
+}
+
 .assigned-cities {
   justify-content: space-between;
   gap: 8px;
@@ -642,6 +698,11 @@
   fill: #fff;
   stroke: #179059;
   stroke-width: 8;
+}
+
+.map-city.is-mini-source {
+  cursor: pointer;
+  stroke-dasharray: 14 6;
 }
 
 .map-city.is-start {

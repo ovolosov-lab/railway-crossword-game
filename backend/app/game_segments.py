@@ -14,6 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from app.game_sessions import GameSessions, PlayerSession, SessionNotFound, SessionStorageError
+from app.mini_crossword import MiniCrosswordLayout, MiniWord, build_mini_crossword, stable_rng
 
 
 _WHITESPACE = frozenset(
@@ -779,6 +780,31 @@ class GameSegments:
             for segment in segments for word in segment.words
         ]
         return session, placements
+
+    async def mini_crossword(
+        self, user_id: UUID, session_id: UUID, route_id: int
+    ) -> tuple[PlayerSession, MiniCrosswordLayout]:
+        """Build a compact server-side grid of one route's words.
+
+        Only coordinates, lengths and clue texts leave the service; unsolved
+        word texts stay in the payload for this layer alone.
+        """
+        try:
+            session, _, live_segments = await self._read_segments(user_id, session_id)
+            segments: Sequence[_Segment | _SnapshotSegment] = live_segments
+        except SessionNotPlaying as exc:
+            if exc.session.state != "won":
+                raise
+            session = exc.session
+            segments = VictorySnapshot.from_session(session).segments
+        segment = next((item for item in segments if item.route_id == route_id), None)
+        if segment is None:
+            raise SessionNotFound("The route is not part of this session.")
+        layout = build_mini_crossword(
+            [MiniWord(text=word.word_text, payload=word) for word in segment.words],
+            rng=stable_rng(f"{session_id}:{route_id}"),
+        )
+        return session, layout
 
     async def _locate(
         self, user_id: UUID, session_id: UUID, placement_id: UUID

@@ -202,3 +202,37 @@ class SyncResponse(Schema):
     session: SessionProjection | None
     player: PlayerProjection
     crossword: list[CrosswordPlacement] | None = None
+
+
+MiniWordDirection = Literal["across", "down"]
+
+
+class MiniCrosswordWord(Schema):
+    placement_id: UUID
+    x: NonNegativeInt
+    y: NonNegativeInt
+    direction: MiniWordDirection
+    letter_count: PositiveId
+    definition: str = Field(min_length=1)
+    is_guessed: bool
+    guessed_by_me: bool
+    word_text: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def only_reveal_solved_words(self) -> MiniCrosswordWord:
+        if self.word_text is not None and not self.is_guessed:
+            raise ValueError("An unsolved mini-crossword word must not reveal its word.")
+        return self
+
+
+class MiniCrosswordGrid(Schema):
+    route_id: PositiveId
+    width: PositiveId
+    height: PositiveId
+    crossings: NonNegativeInt
+    islands: NonNegativeInt
+    words: Annotated[list[MiniCrosswordWord], Field(min_length=1)]
+
+
+class MiniCrosswordResponse(SessionResponse):
+    mini_crossword: MiniCrosswordGrid

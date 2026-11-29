@@ -35,7 +35,7 @@ ROUTES = [(1, 2, 10), (2, 3, 8), (1, 4, 9), (4, 3, 20), (3, 5, 7)]
 WORDS = [
     "cat", "dog", "sun", "tree", "road", "rail", "train", "track", "signal", "station",
     "railway", "tunnel", "bridge", "engine", "ticket", "cargo", "depot", "wagon", "switch",
-    "freight", "compass", "harbor", "journey", "platform",
+    "freight", "compass", "harbor", "journey", "platform", "plane",
 ]
 FIRST_PAIR = [(1, 3)]
 DEFINITIONS = {f"Clue number {index}": word for index, word in enumerate(WORDS)}
