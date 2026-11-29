@@ -160,6 +160,7 @@
 }
 
 .player-card .session-summary {
+  display: none;
   color: #5145e5;
 }
 

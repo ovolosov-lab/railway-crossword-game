@@ -935,7 +935,9 @@ import {
     el.victoryTrainOverlay.replaceChildren(train);
 
     const totalLength = segments.reduce((sum, segment) => sum + segment.length, 0);
-    const sideOffset = 12;
+    // Emoji glyphs look better slightly beside the line; the image train is
+    // centered on its own axis and rides exactly on the line instead.
+    const sideOffset = trainImage ? 0 : 12;
     let startTime = null;
     const moveTrain = (timestamp) => {
       if (startTime === null) startTime = timestamp;
