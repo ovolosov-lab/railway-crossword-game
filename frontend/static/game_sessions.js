@@ -434,7 +434,7 @@ import {
     const cells = new Map();
     for (const word of layout.words || []) {
       const placement = byPlacementId.get(String(word.placement_id));
-      const revealed = placement?.is_guessed && placement.word_text
+      const solved = placement?.is_guessed && placement.word_text
         ? Array.from(placement.word_text)
         : null;
       const letterCount = Number(word.letter_count);
@@ -448,18 +448,38 @@ import {
         const x = word.direction === "across" ? word.x + index : word.x;
         const y = word.direction === "across" ? word.y : word.y + index;
         const key = `${x},${y}`;
-        if (!cells.has(key)) cells.set(key, { letter: null, placementId: null });
+        if (!cells.has(key)) cells.set(key, { letter: null, verified: false, placementId: null });
         const cell = cells.get(key);
-        let letter = revealed ? revealed[index] : null;
-        if (!letter && index === 0) letter = firstHint;
-        if (!letter && index === letterCount - 1) letter = lastHint;
-        if (letter && !cell.letter) cell.letter = letter;
+        // Verified letters (from solved words) outrank hint letters, so a cell
+        // shared with a solved word always renders as verified green.
+        if (solved) {
+          cell.letter = solved[index];
+          cell.verified = true;
+        } else if (!cell.letter) {
+          if (index === 0 && firstHint) {
+            cell.letter = firstHint;
+          } else if (index === letterCount - 1 && lastHint) {
+            cell.letter = lastHint;
+          }
+        }
         if (!cell.placementId && placement && !placement.is_guessed) {
           cell.placementId = word.placement_id;
         }
       }
     }
-    el.miniGrid.style.gridTemplateColumns = `repeat(${layout.width}, 34px)`;
+    // Size the dialog and cells to the grid so cells keep their native 34px on
+    // desktop; on narrow screens cells shrink a little (and letters scale with
+    // them via --mini-cell) instead of overflowing the screen. Extreme-wide
+    // grids scroll inside the grid area only.
+    const cols = layout.width;
+    const viewportCap = Math.max(260, window.innerWidth - 32);
+//    const dialogWidth = Math.min(cols * 34 + (cols - 1) * 3 + 54, viewportCap);
+    const dialogWidth = Math.min(cols * 35 + (cols - 1) * 3 + 74, viewportCap);
+    const contentWidth = dialogWidth - 46; // padding 22×2 + dialog border 2
+    const cellSize = Math.min(34, Math.max(24, Math.floor((contentWidth - (cols - 1) * 3) / cols)));
+    el.miniDialog.style.width = `${dialogWidth}px`;
+    el.miniGrid.style.gridTemplateColumns = `repeat(${cols}, ${cellSize}px)`;
+    el.miniGrid.style.setProperty("--mini-cell", `${cellSize}px`);
     el.miniGrid.replaceChildren();
     for (let y = 0; y < layout.height; y += 1) {
       for (let x = 0; x < layout.width; x += 1) {
@@ -470,7 +490,10 @@ import {
           node.classList.add("is-blank");
         } else {
           if (cell.letter) {
-            node.classList.add("is-filled");
+            // Verified letters (solved words) render green with a background;
+            // hint letters stay amber on plain background — the word still
+            // needs to be submitted for checking.
+            node.classList.add(cell.verified ? "is-filled" : "is-hinted");
             node.textContent = cell.letter;
           }
           if (cell.placementId) {
@@ -542,6 +565,56 @@ import {
     return layer;
   }
 
+  // Decorative trees along fully solved segments: "this stretch is built".
+  // Derived purely from the snapshot (restored after reload for free),
+  // never persisted, and never overlapping crossword cells or cities.
+  function drawSolvedTrees() {
+    const layer = svgElement("g", { class: "solved-trees", "aria-hidden": "true" });
+    if (!snapshot.crossword.length) return layer;
+
+    // Trees sit close to the line in a dense alternating forest; where they
+    // meet crossword cells the layer order hides them under the opaque cells.
+    const spacing = 100;
+    const sideOffset = 34;
+    const margin = 90;
+    for (const routeId of solvedRouteIds()) {
+      const route = routeById(routeId);
+      const source = route && cityById(route.source_city_id);
+      const target = route && cityById(route.target_city_id);
+      if (!route || !source || !target) continue;
+      const x1 = Number(source.left);
+      const y1 = Number(source.top);
+      const x2 = Number(target.left);
+      const y2 = Number(target.top);
+      const length = Math.hypot(x2 - x1, y2 - y1);
+      if (length <= margin * 2) continue;
+      const ux = (x2 - x1) / length;
+      const uy = (y2 - y1) / length;
+      const nx = -uy;
+      const ny = ux;
+      let index = 0;
+      for (let t = margin; t <= length - margin; t += spacing) {
+        for (const side of [-1, 1]) {
+          const x = x1 + ux * t + nx * sideOffset * side;
+          const y = y1 + uy * t + ny * sideOffset * side;
+          const tree = svgElement("text", {
+            x, y,
+            class: "solved-tree",
+            "font-size": 30,
+            "text-anchor": "middle",
+            "dominant-baseline": "central",
+          });
+          // Checkerboard: each side alternates along the line, and the pair
+          // across the line is always mixed forest ↔ evergreen.
+          tree.textContent = (index % 2 === 0) !== (side === 1) ? "🌲" : "🌳";
+          layer.append(tree);
+        }
+        index += 1;
+      }
+    }
+    return layer;
+  }
+
   function drawMap() {
     el.overlay.replaceChildren();
     const routeLayer = svgElement("g", { "aria-label": t("route_aria_label") });
@@ -609,7 +682,9 @@ import {
       group.append(label);
       cityLayer.append(group);
     }
-    el.overlay.append(routeLayer, drawCrossword(), cityLayer);
+    // Trees render below the crossword: cells are opaque, so a tree meeting a
+    // perpendicular word hides underneath it instead of covering the letters.
+    el.overlay.append(routeLayer, drawSolvedTrees(), drawCrossword(), cityLayer);
   }
 
   function renderWordLength(count) {

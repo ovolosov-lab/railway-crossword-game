@@ -164,6 +164,27 @@
   color: #5145e5;
 }
 
+.word-dialog.mini-crossword-dialog {
+  width: min(560px, calc(100vw - 32px));
+  background: transparent;
+  isolation: isolate;
+}
+
+/* The train sketch fades to transparent near the edges so the dialog melts
+   into the map; the wash keeps the sketch light under the white cells. */
+.mini-crossword-dialog::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 18px;
+  background:
+    linear-gradient(rgba(250, 253, 250, 0.85), rgba(250, 253, 250, 0.85)),
+    url("/static/img/blue_train.jpg") center / cover no-repeat;
+  -webkit-mask-image: radial-gradient(ellipse 140% 130% at 50% 50%, black 55%, transparent 96%);
+  mask-image: radial-gradient(ellipse 140% 130% at 50% 50%, black 55%, transparent 96%);
+}
+
 .mini-crossword-content {
   padding: 22px;
 }
@@ -177,20 +198,22 @@
 .mini-grid {
   display: grid;
   gap: 3px;
-  justify-content: center;
+  justify-content: safe center;
+  width: 100%;
+  overflow-x: auto;
   margin: 0 auto;
   padding-bottom: 4px;
 }
 
 .mini-cell {
-  width: 34px;
-  height: 34px;
+  width: var(--mini-cell, 34px);
+  height: var(--mini-cell, 34px);
+  font-size: calc(var(--mini-cell, 34px) * 0.47);
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1.5px solid #cfdcd2;
+  border: 1.5px solid #25d640;
   border-radius: 6px;
-  font-size: 16px;
   font-weight: 700;
   color: #263d35;
   background: #fff;
@@ -212,8 +235,17 @@
 
 .mini-cell.is-filled {
   background: #eef7f0;
-  border-color: #9ecfae;
+  border-color: #25d640;
   color: #1f7a4d;
+}
+
+.mini-cell.is-hinted {
+  color: #b7791f;
+}
+
+.solved-tree {
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgb(255 255 255 / 80%));
 }
 
 .assigned-cities {
