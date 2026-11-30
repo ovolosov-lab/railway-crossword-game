@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -240,7 +241,7 @@ def _placement_response(placement: Placement) -> CrosswordPlacement:
         "crossing_id": placement.crossing_id,
         "crossing_index": placement.crossing_index,
         "letter_count": placement.letter_count,
-        "definition": placement.definition,
+        "definition": _redact_answer(placement.definition, placement.word_text),
         "is_guessed": placement.is_guessed,
         "guessed_by_me": placement.guessed_by_me,
         "hint_types_used": [hint.hint_type for hint in hints],
@@ -249,6 +250,15 @@ def _placement_response(placement: Placement) -> CrosswordPlacement:
     if placement.is_guessed and placement.word_text is not None:
         values["word_text"] = placement.word_text
     return CrosswordPlacement(**values)
+
+
+def _redact_answer(definition: str, answer: str) -> str:
+    if not answer:
+        return definition
+    replacement = "*" * len(answer)
+    for matched_text in re.findall(re.escape(answer), definition, flags=re.IGNORECASE):
+        definition = definition.replace(matched_text, replacement)
+    return definition
 
 
 async def _finalize(services: _Services, session: PlayerSession) -> PlayerSession:
@@ -919,7 +929,7 @@ def _mini_grid(
             "y": placed.y,
             "direction": placed.direction,
             "letter_count": placed.length,
-            "definition": stored.definition,
+            "definition": _redact_answer(stored.definition, stored.word_text),
             "is_guessed": stored.solved_by is not None,
             "guessed_by_me": stored.solved_by == user_id,
         }

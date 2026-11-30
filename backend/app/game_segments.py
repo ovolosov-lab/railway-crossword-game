@@ -242,7 +242,7 @@ class Placement(BaseModel):
     definition: str
     is_guessed: bool
     guessed_by_me: bool
-    word_text: str | None = None
+    word_text: str
     hints: dict[str, str] = Field(default_factory=dict)
 
 
@@ -774,7 +774,7 @@ class GameSegments:
                 definition=word.definition,
                 is_guessed=word.solved_by is not None,
                 guessed_by_me=word.solved_by == user_id,
-                word_text=word.word_text if word.solved_by is not None else None,
+                word_text=word.word_text,
                 hints=session.hints.get(str(word.placement_id), {}),
             )
             for segment in segments for word in segment.words
