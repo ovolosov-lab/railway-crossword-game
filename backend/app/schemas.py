@@ -128,8 +128,38 @@ class DictionaryImportRequest(Schema):
     dictionary: list[DictionaryImportWord] = Field(min_length=1)
 
 
+class UserManagementRequest(Schema):
+    users: list[str] = Field(min_length=1, max_length=500)
+    command: Literal["clear", "delete"]
+
+    @field_validator("users", mode="before")
+    @classmethod
+    def strip_usernames(cls, value: object) -> object:
+        if not isinstance(value, list):
+            return value
+        return [item.strip() if isinstance(item, str) else item for item in value]
+
+    @field_validator("users")
+    @classmethod
+    def validate_and_deduplicate_usernames(cls, users: list[str]) -> list[str]:
+        if any(not username or len(username) > 32 for username in users):
+            raise ValueError("Usernames must contain 1 to 32 characters.")
+        unique: dict[str, str] = {}
+        for username in users:
+            unique.setdefault(username.lower(), username)
+        return list(unique.values())
+
+
 class DictionaryImportResponse(Schema):
     added: NonNegativeInt
+
+
+class UserManagementResponse(Schema):
+    command: Literal["clear", "delete"]
+    users_processed: NonNegativeInt
+    users_deleted: NonNegativeInt
+    game_results_removed: NonNegativeInt
+    users_not_found: list[str] = Field(default_factory=list)
 
 
 class DictionaryWordClue(Schema):

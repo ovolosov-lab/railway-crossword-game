@@ -8,14 +8,20 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from loguru import logger
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_errors import ApiException
 from app.database import get_db
-from app.models import DictionaryWord, User
-from app.schemas import DictionaryImportRequest, DictionaryImportResponse
+from app.models import DictionaryWord, GameResult, User
+from app.schemas import (
+    DictionaryImportRequest,
+    DictionaryImportResponse,
+    UserManagementRequest,
+    UserManagementResponse,
+)
 from app.security import get_current_user, get_current_user_from_header
 
 
@@ -24,7 +30,7 @@ router = APIRouter(
     tags=["admin"],
     dependencies=[Depends(get_current_user)],
 )
-dict_file_router = APIRouter(tags=["admin"])
+user_management_router = APIRouter(tags=["admin"])
 
 _WORDS_DIRECTORY = Path(__file__).resolve().parents[1] / "migrations" / "words"
 _CSV_FILENAME = re.compile(r"^[A-Za-z0-9_-]+\.csv$")
@@ -198,3 +204,81 @@ async def add_dictionary_words_from_file(
         ) from exc
 
     return DictionaryImportResponse(added=result.rowcount or 0) # pyright: ignore[reportAttributeAccessIssue]
+
+
+@user_management_router.post(
+    "/users/manage/",
+    response_model=UserManagementResponse,
+    summary="Clear game history or delete user accounts",
+)
+async def manage_users(
+    payload: UserManagementRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> UserManagementResponse:
+    if user.username != "administrator":
+        raise ApiException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="admin_required",
+            message="Only the admin user can manage user accounts.",
+        )
+
+    requested_usernames = payload.users
+    requested_lower_names = [username.lower() for username in requested_usernames]
+    if payload.command == "delete" and "administrator" in requested_lower_names:
+        raise ApiException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="bad_request",
+            message="The administrator account cannot be deleted.",
+        )
+
+    try:
+        result = await session.execute(
+            select(User.id, User.username).where(
+                func.lower(User.username).in_(requested_lower_names)
+            )
+        )
+        matched_users = result.all()
+        user_ids = [user_id for user_id, _ in matched_users]
+        matched_names = {username.lower() for _, username in matched_users}
+        users_not_found = [
+            username
+            for username in requested_usernames
+            if username.lower() not in matched_names
+        ]
+
+        game_results_removed = 0
+        users_deleted = 0
+        if user_ids:
+            history_result = await session.execute(
+                delete(GameResult).where(GameResult.winner_user_id.in_(user_ids))
+            )
+            game_results_removed = history_result.rowcount or 0
+
+            if payload.command == "clear":
+                await session.execute(
+                    update(User).where(User.id.in_(user_ids)).values(score=0)
+                )
+            else:
+                delete_result = await session.execute(
+                    delete(User).where(User.id.in_(user_ids))
+                )
+                users_deleted = delete_result.rowcount or 0
+
+        await session.commit()
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        logger.exception("Could not {} user accounts", payload.command)
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="service_unavailable",
+            message="The requested user management operation could not be completed.",
+        ) from exc
+
+    return UserManagementResponse(
+        command=payload.command,
+        users_processed=len(user_ids),
+        users_deleted=users_deleted,
+        game_results_removed=game_results_removed,
+        users_not_found=users_not_found,
+    )
