@@ -128,6 +128,32 @@ class DictionaryImportRequest(Schema):
     dictionary: list[DictionaryImportWord] = Field(min_length=1)
 
 
+class DictionaryWordsRequest(Schema):
+    command: Literal["stats", "edit"]
+    word: str | None = Field(default=None, min_length=1, max_length=100)
+    language: LanguageCode | None = None
+    description: str | None = Field(default=None, min_length=1)
+
+    @field_validator("word", mode="before")
+    @classmethod
+    def normalize_word(cls, value: object) -> object:
+        return unicodedata.normalize("NFC", value.strip()) if isinstance(value, str) else value
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def strip_description(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_command_fields(self) -> DictionaryWordsRequest:
+        if self.command == "stats":
+            if self.word is not None or self.language is not None or self.description is not None:
+                raise ValueError("The stats command does not accept word edit fields.")
+        elif self.word is None or self.language is None or self.description is None:
+            raise ValueError("The edit command requires word, language, and description.")
+        return self
+
+
 class UserManagementRequest(Schema):
     users: list[str] = Field(min_length=1, max_length=500)
     command: Literal["clear", "delete"]
@@ -152,6 +178,18 @@ class UserManagementRequest(Schema):
 
 class DictionaryImportResponse(Schema):
     added: NonNegativeInt
+
+
+class DictionaryWordsStatsResponse(Schema):
+    command: Literal["stats"]
+    dict: dict[Literal["active", "inactive"], dict[str, NonNegativeInt]]
+
+
+class DictionaryWordEditResponse(Schema):
+    command: Literal["edit"]
+    word: str
+    language: LanguageCode
+    updated: NonNegativeInt
 
 
 class UserManagementResponse(Schema):

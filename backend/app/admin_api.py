@@ -19,6 +19,9 @@ from app.models import DictionaryWord, GameResult, User
 from app.schemas import (
     DictionaryImportRequest,
     DictionaryImportResponse,
+    DictionaryWordEditResponse,
+    DictionaryWordsRequest,
+    DictionaryWordsStatsResponse,
     UserManagementRequest,
     UserManagementResponse,
 )
@@ -204,6 +207,77 @@ async def add_dictionary_words_from_file(
         ) from exc
 
     return DictionaryImportResponse(added=result.rowcount or 0) # pyright: ignore[reportAttributeAccessIssue]
+
+
+@router.post(
+    "/words/",
+    response_model=DictionaryWordsStatsResponse | DictionaryWordEditResponse,
+    summary="Get dictionary statistics or edit a word definition",
+)
+async def manage_dictionary_words(
+    payload: DictionaryWordsRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> DictionaryWordsStatsResponse | DictionaryWordEditResponse:
+    if user.username != "administrator":
+        raise ApiException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="admin_required",
+            message="Only the admin user can manage dictionary words.",
+        )
+
+    try:
+        if payload.command == "stats":
+            rows = await session.execute(
+                select(
+                    DictionaryWord.is_active,
+                    DictionaryWord.language_code,
+                    func.count(DictionaryWord.id),
+                ).group_by(DictionaryWord.is_active, DictionaryWord.language_code)
+            )
+            word_counts: dict[str, dict[str, int]] = {
+                "active": {},
+                "inactive": {},
+            }
+            for is_active, language, count in rows.all():
+                category = "active" if is_active else "inactive"
+                word_counts[category][language] = count
+            return DictionaryWordsStatsResponse(command="stats", dict=word_counts)
+
+        assert payload.word is not None
+        assert payload.language is not None
+        assert payload.description is not None
+        result = await session.execute(
+            update(DictionaryWord)
+            .where(
+                DictionaryWord.word_text == payload.word,
+                DictionaryWord.language_code == payload.language,
+            )
+            .values(definition=payload.description)
+        )
+        updated = result.rowcount or 0
+        if updated == 0:
+            raise ApiException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                code="not_found",
+                message="The requested dictionary word was not found.",
+            )
+        await session.commit()
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        logger.exception("Could not {} dictionary words", payload.command)
+        raise ApiException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="service_unavailable",
+            message="The requested dictionary operation could not be completed.",
+        ) from exc
+
+    return DictionaryWordEditResponse(
+        command="edit",
+        word=payload.word,
+        language=payload.language,
+        updated=updated,
+    )
 
 
 @user_management_router.post(
