@@ -255,10 +255,12 @@ def _placement_response(placement: Placement) -> CrosswordPlacement:
 def _redact_answer(definition: str, answer: str) -> str:
     if not answer:
         return definition
-    replacement = "*" * len(answer)
-    for matched_text in re.findall(re.escape(answer), definition, flags=re.IGNORECASE):
-        definition = definition.replace(matched_text, replacement)
-    return definition
+    return re.sub(
+        rf"\b{re.escape(answer)}\b",
+        "*" * len(answer),
+        definition,
+        flags=re.IGNORECASE,
+    )
 
 
 async def _finalize(services: _Services, session: PlayerSession) -> PlayerSession:
