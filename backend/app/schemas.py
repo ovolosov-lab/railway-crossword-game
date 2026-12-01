@@ -182,7 +182,9 @@ class DictionaryImportResponse(Schema):
 
 class DictionaryWordsStatsResponse(Schema):
     command: Literal["stats"]
-    dict: dict[Literal["active", "inactive"], dict[str, NonNegativeInt]]
+    dictionary: dict[Literal["active", "inactive"], dict[str, NonNegativeInt]] = Field(
+        serialization_alias="dict"
+    )
 
 
 class DictionaryWordEditResponse(Schema):

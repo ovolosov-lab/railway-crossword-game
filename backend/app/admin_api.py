@@ -242,7 +242,7 @@ async def manage_dictionary_words(
             for is_active, language, count in rows.all():
                 category = "active" if is_active else "inactive"
                 word_counts[category][language] = count
-            return DictionaryWordsStatsResponse(command="stats", dict=word_counts)
+            return DictionaryWordsStatsResponse(command="stats", dictionary=word_counts)
 
         assert payload.word is not None
         assert payload.language is not None
