@@ -8,6 +8,7 @@ from app.mini_crossword import (
     MiniCrosswordLayout,
     MiniWord,
     PlacedMiniWord,
+    bundle_route_ids,
     build_mini_crossword,
     render_ascii,
     stable_rng,
@@ -108,6 +109,23 @@ class MiniCrosswordLayoutTest(unittest.TestCase):
             [(w.text, w.x, w.y, w.direction) for w in second.words],
         )
         self.assertEqual((first.width, first.height), (second.width, second.height))
+
+    def test_bundle_route_ids_accumulates_forward_until_min_words(self):
+        routes = [11, 12, 13, 14]
+        counts = {11: 2, 12: 3, 13: 10, 14: 1}
+        self.assertEqual(bundle_route_ids(routes, 11, counts, 6), [11, 12, 13])
+        self.assertEqual(bundle_route_ids(routes, 12, counts, 6), [12, 13])
+        self.assertEqual(bundle_route_ids(routes, 13, counts, 6), [13])
+
+    def test_bundle_route_ids_takes_the_route_tail_as_is(self):
+        routes = [21, 22, 23]
+        counts = {21: 4, 22: 2, 23: 1}
+        self.assertEqual(bundle_route_ids(routes, 22, counts, 6), [22, 23])
+        self.assertEqual(bundle_route_ids(routes, 23, counts, 6), [23])
+
+    def test_bundle_route_ids_single_route_when_unknown_or_min_one(self):
+        self.assertEqual(bundle_route_ids([31, 32], 99, {31: 5}, 6), [99])
+        self.assertEqual(bundle_route_ids([31, 32], 31, {31: 2, 32: 9}, 1), [31])
 
     def test_ascii_render_shape(self):
         layout = build_mini_crossword(["ПОЕЗД", "ГОРОД", "ДОМ"], rng=seeded_rng(5))

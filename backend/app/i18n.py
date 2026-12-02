@@ -51,6 +51,8 @@ REQUIRED_KEYS = {
             "summary_words_solved_one", "summary_words_solved_few",
             "summary_words_solved_many", "summary_words_solved_other",
             "mini_city_hint",
+            "segments_count_one", "segments_count_few",
+            "segments_count_many", "segments_count_other",
             "surrendered", "hint_received", "route_already_solved", "no_available_route",
             "help_watching_stats", "help_selecting_route", "help_playing", "help_finishing", "start_city",
             "end_city", "session_finished", "help_route_start",

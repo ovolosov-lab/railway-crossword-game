@@ -919,7 +919,7 @@ async def sync_game(
 
 
 def _mini_grid(
-    route_id: int, layout: MiniCrosswordLayout, user_id: UUID
+    route_ids: list[int], layout: MiniCrosswordLayout, user_id: UUID
 ) -> MiniCrosswordGrid:
     """Project a server-side layout; unsolved word texts never leave this function."""
     words = []
@@ -939,7 +939,7 @@ def _mini_grid(
             values["word_text"] = stored.word_text
         words.append(MiniCrosswordWord(**values))
     return MiniCrosswordGrid(
-        route_id=route_id,
+        route_ids=route_ids,
         width=layout.width,
         height=layout.height,
         crossings=layout.crossings,
@@ -955,8 +955,9 @@ async def get_mini_crossword(
     session_id: Annotated[UUID, Query()],
     route_id: Annotated[PositiveId, Query()],
     user: Annotated[User, Depends(get_current_user)],
+    min_words: Annotated[int, Query(ge=1, le=15)] = 6,
 ) -> MiniCrosswordResponse:
-    """Grid coordinates of every word on one route, for the city-dialog puzzle."""
+    """Grid coordinates of a segment bundle's words, for the city-dialog puzzle."""
     response.headers["Cache-Control"] = "no-store"
     services = _services(request)
     with _storage_errors(request):
@@ -965,9 +966,11 @@ async def get_mini_crossword(
             raise _error(request, "session_not_found", status.HTTP_404_NOT_FOUND)
         if route_id not in stored.route_ids:
             raise _error(request, "route_not_found", status.HTTP_404_NOT_FOUND, stored)
-        session, layout = await services.segments.mini_crossword(user.id, session_id, route_id)
+        session, layout, bundle = await services.segments.mini_crossword(
+            user.id, session_id, route_id, min_words=min_words
+        )
     return MiniCrosswordResponse(
         session=_session_projection(session),
         player=_player_projection(session, route=True),
-        mini_crossword=_mini_grid(route_id, layout, user.id),
+        mini_crossword=_mini_grid(bundle, layout, user.id),
     )

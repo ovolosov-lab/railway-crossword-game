@@ -96,6 +96,7 @@ import {
     animatedSolvedRouteIds: new Set(),
     summarizedRouteIds: new Set(),
     miniLayout: null,
+    miniRouteIds: [],
     miniRouteLabel: "",
     miniBusy: false,
     pendingVictoryCelebration: false,
@@ -414,7 +415,8 @@ import {
       const result = await apiRequest(`/game/mini-crossword/?${query}`);
       if (snapshot.session?.id !== sessionId) return;
       state.miniLayout = result.mini_crossword || null;
-      state.miniRouteLabel = `${segment.from.name} — ${segment.to.name}`;
+      state.miniRouteIds = (result.mini_crossword?.route_ids || [segment.routeId]).map(Number);
+      state.miniRouteLabel = miniBundleLabel(state.miniRouteIds, segment);
       renderMiniCrossword();
       el.miniDialog.showModal();
     } catch (error) {
@@ -422,6 +424,23 @@ import {
     } finally {
       state.miniBusy = false;
     }
+  }
+
+  function formatSegmentsCount(count) {
+    const form = pluralRules.select(count);
+    const template = t(`segments_count_${form}`, t("segments_count_other"));
+    return template.replace("{count}", numberFormat.format(count));
+  }
+
+  // «Баку — Сочи» for one segment; «Баку → Москва · 3 участка» for a bundle.
+  function miniBundleLabel(routeIds, segment) {
+    if (routeIds.length <= 1) return `${segment.from.name} — ${segment.to.name}`;
+    const allRoutes = (snapshot.player?.route_ids || []).map(Number);
+    const cityPath = buildCityPath(snapshot.player?.source_city_id, allRoutes);
+    const startIndex = allRoutes.indexOf(routeIds[0]);
+    const start = (startIndex >= 0 && cityById(cityPath[startIndex])) || segment.from;
+    const end = (startIndex >= 0 && cityById(cityPath[startIndex + routeIds.length])) || segment.to;
+    return `${start.name} → ${end.name} · ${formatSegmentsCount(routeIds.length)}`;
   }
 
   function renderMiniCrossword() {
@@ -835,6 +854,7 @@ import {
     state.animatedSolvedRouteIds.clear();
     resetSessionSummary();
     state.miniLayout = null;
+    state.miniRouteIds = [];
     state.miniRouteLabel = "";
     if (el.miniDialog?.open) el.miniDialog.close();
     if (el.wordDialog.open) el.wordDialog.close();
@@ -1010,9 +1030,6 @@ import {
     el.victoryTrainOverlay.replaceChildren(train);
 
     const totalLength = segments.reduce((sum, segment) => sum + segment.length, 0);
-    // Emoji glyphs look better slightly beside the line; the image train is
-    // centered on its own axis and rides exactly on the line instead.
-    const sideOffset = trainImage ? 0 : 12;
     let startTime = null;
     const moveTrain = (timestamp) => {
       if (startTime === null) startTime = timestamp;
@@ -1041,8 +1058,10 @@ import {
         angle += 180;
         reversed = true;
       }
-      const x = centerX - dy / segment.length * sideOffset;
-      const y = centerY + dx / segment.length * sideOffset;
+      // Both trains ride exactly on the route line; the old perpendicular
+      // offset flipped sides between the forward and the return pass.
+      const x = centerX;
+      const y = centerY;
       // Image trains keep their nose first: they natively face left, so mirror
       // by default and un-mirror on the normalized (reversed) segments.
       const scaleX = trainImage ? (reversed ? 1 : -1) : 1;
@@ -1207,6 +1226,68 @@ import {
     if (!selected) return;
     const mobileScale = window.matchMedia("(max-width: 900px)").matches ? 0.85 : 1;
     el.mapCanvas.style.zoom = String(Number(selected.value) * mobileScale);
+  }
+
+  function focusAssignedCities() {
+    const sourceId = Number(snapshot.player?.source_city_id);
+    const targetId = Number(snapshot.player?.target_city_id);
+    if (!Number.isSafeInteger(sourceId) || !Number.isSafeInteger(targetId)) return;
+
+    const scale70 = el.mapScale.querySelector('input[name="map-scale"][value="0.7"]');
+    if (scale70 && !scale70.checked) scale70.checked = true;
+    applyMapScale();
+
+    window.requestAnimationFrame(() => {
+      const source = el.overlay.querySelector(`[data-city-id="${sourceId}"]`);
+      const target = el.overlay.querySelector(`[data-city-id="${targetId}"]`);
+      if (!source || !target) return;
+
+      const sourceBounds = source.getBoundingClientRect();
+      const targetBounds = target.getBoundingClientRect();
+      const mapBounds = el.mapScroll.getBoundingClientRect();
+      const viewport = {
+        left: mapBounds.left + el.mapScroll.clientLeft,
+        top: mapBounds.top + el.mapScroll.clientTop,
+        right: mapBounds.left + el.mapScroll.clientLeft + el.mapScroll.clientWidth,
+        bottom: mapBounds.top + el.mapScroll.clientTop + el.mapScroll.clientHeight,
+      };
+      const padding = 24;
+      const pairBounds = {
+        left: Math.min(sourceBounds.left, targetBounds.left),
+        top: Math.min(sourceBounds.top, targetBounds.top),
+        right: Math.max(sourceBounds.right, targetBounds.right),
+        bottom: Math.max(sourceBounds.bottom, targetBounds.bottom),
+      };
+      const pairFits = pairBounds.right - pairBounds.left <= viewport.right - viewport.left - 2 * padding
+        && pairBounds.bottom - pairBounds.top <= viewport.bottom - viewport.top - 2 * padding;
+
+      const scrollToBounds = (bounds) => {
+        const centerX = (viewport.left + viewport.right) / 2;
+        const centerY = (viewport.top + viewport.bottom) / 2;
+        const boundsCenterX = (bounds.left + bounds.right) / 2;
+        const boundsCenterY = (bounds.top + bounds.bottom) / 2;
+        const maxLeft = Math.max(0, el.mapScroll.scrollWidth - el.mapScroll.clientWidth);
+        const maxTop = Math.max(0, el.mapScroll.scrollHeight - el.mapScroll.clientHeight);
+        el.mapScroll.scrollLeft = Math.max(
+          0,
+          Math.min(maxLeft, el.mapScroll.scrollLeft + boundsCenterX - centerX),
+        );
+        el.mapScroll.scrollTop = Math.max(
+          0,
+          Math.min(maxTop, el.mapScroll.scrollTop + boundsCenterY - centerY),
+        );
+      };
+      const fitsViewport = (bounds) => bounds.left >= viewport.left + padding
+        && bounds.top >= viewport.top + padding
+        && bounds.right <= viewport.right - padding
+        && bounds.bottom <= viewport.bottom - padding;
+
+      scrollToBounds(pairFits ? pairBounds : sourceBounds);
+      if (pairFits && (!fitsViewport(source.getBoundingClientRect())
+        || !fitsViewport(target.getBoundingClientRect()))) {
+        scrollToBounds(source.getBoundingClientRect());
+      }
+    });
   }
 
   function formatLeaderboardStats(stats) {
@@ -1441,8 +1522,10 @@ import {
       el.victoryOverlay.hidden = true;
       if (!applySnapshot(result, requestEpoch, { allowSessionReplacement: true, live: false })) {
         await reloadSessionSnapshot(requestEpoch, result.session.id);
+        focusAssignedCities();
         return;
       }
+      focusAssignedCities();
       showMessage(t("help_route_start"), "success");
     } catch (error) {
       if (requestEpoch !== state.epoch) return;

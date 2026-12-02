@@ -14,7 +14,13 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from app.game_sessions import GameSessions, PlayerSession, SessionNotFound, SessionStorageError
-from app.mini_crossword import MiniCrosswordLayout, MiniWord, build_mini_crossword, stable_rng
+from app.mini_crossword import (
+    MiniCrosswordLayout,
+    MiniWord,
+    bundle_route_ids,
+    build_mini_crossword,
+    stable_rng,
+)
 
 
 _WHITESPACE = frozenset(
@@ -782,12 +788,14 @@ class GameSegments:
         return session, placements
 
     async def mini_crossword(
-        self, user_id: UUID, session_id: UUID, route_id: int
-    ) -> tuple[PlayerSession, MiniCrosswordLayout]:
-        """Build a compact server-side grid of one route's words.
+        self, user_id: UUID, session_id: UUID, route_id: int, *, min_words: int = 6
+    ) -> tuple[PlayerSession, MiniCrosswordLayout, list[int]]:
+        """Build a compact server-side grid for a segment bundle.
 
-        Only coordinates, lengths and clue texts leave the service; unsolved
-        word texts stay in the payload for this layer alone.
+        Short segments extend forward along the route until ``min_words``
+        words accumulate (the route's tail is taken as is). Only coordinates,
+        lengths and clue texts leave the service; unsolved word texts stay in
+        the payload for this layer alone.
         """
         try:
             session, _, live_segments = await self._read_segments(user_id, session_id)
@@ -797,14 +805,20 @@ class GameSegments:
                 raise
             session = exc.session
             segments = VictorySnapshot.from_session(session).segments
-        segment = next((item for item in segments if item.route_id == route_id), None)
-        if segment is None:
+        words_by_route = {item.route_id: item.words for item in segments}
+        if route_id not in words_by_route:
             raise SessionNotFound("The route is not part of this session.")
-        layout = build_mini_crossword(
-            [MiniWord(text=word.word_text, payload=word) for word in segment.words],
-            rng=stable_rng(f"{session_id}:{route_id}"),
+        bundle = bundle_route_ids(
+            session.route_ids, route_id,
+            {route: len(words) for route, words in words_by_route.items()},
+            min_words,
         )
-        return session, layout
+        words = [word for route in bundle for word in words_by_route[route]]
+        layout = build_mini_crossword(
+            [MiniWord(text=word.word_text, payload=word) for word in words],
+            rng=stable_rng(f"{session_id}:{'+'.join(str(route) for route in bundle)}"),
+        )
+        return session, layout, bundle
 
     async def _locate(
         self, user_id: UUID, session_id: UUID, placement_id: UUID

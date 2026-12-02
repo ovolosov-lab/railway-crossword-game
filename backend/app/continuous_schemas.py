@@ -226,7 +226,7 @@ class MiniCrosswordWord(Schema):
 
 
 class MiniCrosswordGrid(Schema):
-    route_id: PositiveId
+    route_ids: Annotated[list[PositiveId], Field(min_length=1)]
     width: PositiveId
     height: PositiveId
     crossings: NonNegativeInt

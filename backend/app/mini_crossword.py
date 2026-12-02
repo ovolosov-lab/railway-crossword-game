@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import random
 import zlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import permutations
 from typing import Literal
@@ -257,6 +257,29 @@ def build_mini_crossword(
             best_score = score
     assert best is not None
     return best
+
+
+def bundle_route_ids(
+    route_ids: Sequence[int],
+    start_route_id: int,
+    word_counts: Mapping[int, int],
+    min_words: int,
+) -> list[int]:
+    """Segment bundle for the mini-crossword: from the clicked segment forward
+    along the route until ``min_words`` words accumulate. Segments stay whole,
+    and whatever remains at the route's end is taken as is (short tail bundles
+    are allowed)."""
+    ordered = [int(route_id) for route_id in route_ids]
+    if start_route_id not in ordered:
+        return [start_route_id]
+    bundle: list[int] = []
+    total = 0
+    for route_id in ordered[ordered.index(start_route_id):]:
+        bundle.append(route_id)
+        total += word_counts.get(route_id, 0)
+        if total >= min_words:
+            break
+    return bundle
 
 
 def stable_rng(seed_text: str) -> _Rng:
