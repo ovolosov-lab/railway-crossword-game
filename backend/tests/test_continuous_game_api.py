@@ -660,7 +660,7 @@ class ContinuousGameApiTests(unittest.IsolatedAsyncioTestCase):
         points = len(word_of(target)) * 10
         self.assertEqual(body["guess"], {
             "result": "correct", "already_solved": False, "points_awarded": points,
-            "revealed_word": word_of(target),
+            "revealed_word": word_of(target), "hint_points_spent": 0,
         })
         self.assertEqual(body["player"], {"state": "playing", "session_score": points})
         self.assertGreater(body["session"]["state_version"], version)
@@ -682,9 +682,9 @@ class ContinuousGameApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(missing.status_code, 404)
         self.assertEqual(missing.json()["error"]["code"], "placement_not_found")
 
-    async def test_hints_are_charged_once_and_need_points(self) -> None:
+    async def test_hints_first_two_are_free_then_charged_and_need_points(self) -> None:
         user, session_id, crossword = await self.playing()
-        first, second = crossword[0], crossword[1]
+        first, second, third = crossword[0], crossword[1], crossword[2]
 
         def hint(placement: dict, hint_type: str = "first_letter"):
             return self.call(user, "POST", "/hint/", json={
@@ -692,25 +692,43 @@ class ContinuousGameApiTests(unittest.IsolatedAsyncioTestCase):
                 "hint_type": hint_type,
             })
 
-        poor = await hint(second)
+        free_count = self.settings.hint_free_count
+        self.assertGreaterEqual(free_count, 2)
+
+        # The first two hints of a session are free even at zero score.
+        first_free = (await hint(second)).json()
+        self.assertEqual(first_free["hint"], {
+            "placement_id": second["placement_id"], "hint_type": "first_letter",
+            "value": word_of(second)[0], "points_charged": 0,
+        })
+        self.assertEqual(first_free["player"]["session_score"], 0)
+        second_free = (await hint(third)).json()
+        self.assertEqual(second_free["hint"]["points_charged"], 0)
+        self.assertEqual(second_free["player"]["session_score"], 0)
+        repeat = (await hint(second)).json()
+        self.assertEqual(repeat["hint"]["points_charged"], 0)
+        self.assertEqual(repeat["hint"]["value"], word_of(second)[0])
+
+        # The third hint needs earned points again.
+        poor = await hint(third, "last_letter")
         self.assertEqual(poor.status_code, 403)
         self.assertEqual(poor.json()["error"]["code"], "insufficient_points")
         self.assertEqual(poor.json()["error"]["message"], "Not enough points to get a hint.")
         self.assertEqual(poor.json()["player"], {"state": "playing", "session_score": 0})
         await self.guess(user, session_id, first)
-        cost = self.settings.hint_first_letter_cost
+        cost = self.settings.hint_last_letter_cost
         score = len(word_of(first)) * 10
         self.assertGreaterEqual(score, cost)
 
-        charged = (await hint(second)).json()
+        charged = (await hint(second, "last_letter")).json()
         self.assertEqual(charged["hint"], {
-            "placement_id": second["placement_id"], "hint_type": "first_letter",
-            "value": word_of(second)[0], "points_charged": cost,
+            "placement_id": second["placement_id"], "hint_type": "last_letter",
+            "value": word_of(second)[-1], "points_charged": cost,
         })
         self.assertEqual(charged["player"]["session_score"], score - cost)
-        free = (await hint(second)).json()
+        free = (await hint(second, "last_letter")).json()
         self.assertEqual(free["hint"]["points_charged"], 0)
-        self.assertEqual(free["hint"]["value"], word_of(second)[0])
+        self.assertEqual(free["hint"]["value"], word_of(second)[-1])
         self.assertEqual(free["session"], charged["session"])
         self.assertEqual(free["player"], charged["player"])
 
@@ -721,12 +739,26 @@ class ContinuousGameApiTests(unittest.IsolatedAsyncioTestCase):
         })
         sync = (await self.call(user, "GET", "/sync/")).json()
         shown = next(item for item in sync["crossword"] if item["placement_id"] == second["placement_id"])
-        self.assertEqual(shown["hints"], [{"hint_type": "first_letter", "value": word_of(second)[0]}])
-        self.assertEqual(shown["hint_types_used"], ["first_letter"])
+        self.assertEqual(shown["hints"], [
+            {"hint_type": "first_letter", "value": word_of(second)[0]},
+            {"hint_type": "last_letter", "value": word_of(second)[-1]},
+        ])
+        self.assertEqual(shown["hint_types_used"], ["first_letter", "last_letter"])
         invalid = await self.call(user, "POST", "/hint/", json={
             "session_id": session_id, "placement_id": second["placement_id"], "hint_type": "unknown",
         })
         self.assertEqual(invalid.status_code, 422)
+
+        # Solving a hinted word reports the hint cost alongside the full award
+        # (the free first hint counts as zero spent).
+        solved = (await self.guess(user, session_id, second)).json()
+        self.assertEqual(solved["guess"]["result"], "correct")
+        self.assertEqual(solved["guess"]["points_awarded"], len(word_of(second)) * 10)
+        self.assertEqual(solved["guess"]["hint_points_spent"], cost)
+        self.assertEqual(
+            solved["player"]["session_score"],
+            score - cost + len(word_of(second)) * 10,
+        )
 
     async def test_guess_attempts_are_rate_limited(self) -> None:
         user, session_id, crossword = await self.playing()

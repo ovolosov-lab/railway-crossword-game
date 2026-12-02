@@ -62,6 +62,7 @@ class PlayerSession(BaseModel):
     route_ids: list[int]
     session_score: int
     hints: dict[str, dict[str, str]]
+    hint_costs: dict[str, dict[str, int]] = {}
     state_version: int
     started_at: datetime
     victory_snapshot: dict[str, object] | None
@@ -138,7 +139,7 @@ redis.call("HSET", KEYS[2],
     "id", ARGV[2], "user_id", ARGV[1], "generation_id", ARGV[#ARGV],
     "round_id", round_id,
     "state", "selecting_route", "source_city_id", source, "target_city_id", target,
-    "route_ids", "[]", "session_score", "0", "hints", "{}",
+    "route_ids", "[]", "session_score", "0", "hints", "{}", "hint_costs", "{}",
     "state_version", "1", "started_at", ARGV[4], "victory_snapshot", "null")
 redis.call("HSET", KEYS[4], ARGV[3], ARGV[2])
 return {"ok", redis.call("HGETALL", KEYS[2])}
@@ -254,6 +255,7 @@ class GameSessions:
                 **data,
                 "route_ids": json.loads(route_ids_json),
                 "hints": json.loads(data["hints"]),
+                "hint_costs": json.loads(data["hint_costs"]),
                 "victory_snapshot": json.loads(data["victory_snapshot"]),
             }
             session = PlayerSession.model_validate(values)

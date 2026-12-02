@@ -257,6 +257,7 @@ class GuessResult(BaseModel):
     result: Literal["incorrect", "correct", "already_solved"]
     points_awarded: int
     revealed_word: str | None = None
+    hint_points_spent: int = 0
 
 
 class HintResult(BaseModel):
@@ -541,7 +542,9 @@ if redis.call("HGET", KEYS[2], "route_ids") ~= ARGV[5]
    or redis.call("SISMEMBER", KEYS[3], ARGV[1]) ~= 1 then return {"retry"} end
 local ok, words = pcall(cjson.decode, redis.call("HGET", KEYS[4], "words") or "")
 local valid_hints, hints = pcall(cjson.decode, redis.call("HGET", KEYS[2], "hints") or "")
-if not ok or type(words) ~= "table" or not valid_hints or type(hints) ~= "table" then
+local valid_costs, hint_costs = pcall(cjson.decode, redis.call("HGET", KEYS[2], "hint_costs") or "")
+if not ok or type(words) ~= "table" or not valid_hints or type(hints) ~= "table"
+   or not valid_costs or type(hint_costs) ~= "table" then
     return {"corrupt"}
 end
 local selected = nil
@@ -567,7 +570,11 @@ local value = selected[ARGV[3]]
 if type(value) ~= "string" or value == "" then return {"corrupt"} end
 if not used then used = {}; hints[ARGV[2]] = used end
 used[ARGV[3]] = value
+local charged = hint_costs[ARGV[2]]
+if not charged then charged = {}; hint_costs[ARGV[2]] = charged end
+charged[ARGV[3]] = tonumber(ARGV[4])
 redis.call("HSET", KEYS[2], "hints", cjson.encode(hints),
+           "hint_costs", cjson.encode(hint_costs),
            "session_score", string.format("%.0f", tonumber(score) - tonumber(ARGV[4])),
            "state_version", string.format("%.0f", tonumber(version) + 1))
 return {"new", redis.call("HGETALL", KEYS[2]), value}
@@ -832,7 +839,11 @@ class GameSegments:
         raise PlacementNotFound("The placement does not belong to this session.")
 
     async def guess(
-        self, user_id: UUID, session_id: UUID, placement_id: UUID, answer: str
+        self,
+        user_id: UUID,
+        session_id: UUID,
+        placement_id: UUID,
+        answer: str,
     ) -> GuessResult:
         for _ in range(5):
             session, routes_json, segment = await self._locate(user_id, session_id, placement_id)
@@ -895,7 +906,13 @@ class GameSegments:
             if result[0] in ("incorrect", "correct", "already_solved") and len(result) >= 2:
                 session = self.sessions._decode_session(result[1], user_id)[0]
                 if result[0] == "correct" and len(result) == 4:
-                    return GuessResult(session=session, result="correct", points_awarded=int(result[2]), revealed_word=result[3])
+                    return GuessResult(
+                        session=session,
+                        result="correct",
+                        points_awarded=int(result[2]),
+                        revealed_word=result[3],
+                        hint_points_spent=self._hint_points_spent(session, placement_id),
+                    )
                 if result[0] == "already_solved" and len(result) == 3:
                     return GuessResult(session=session, result="already_solved", points_awarded=0, revealed_word=result[2])
                 if result[0] == "incorrect" and len(result) == 2:
@@ -903,14 +920,27 @@ class GameSegments:
             raise SessionStorageError("Invalid shared segment state.")
         raise SessionStorageError("Shared segment membership changed repeatedly.")
 
+    @staticmethod
+    def _hint_points_spent(session: PlayerSession, placement_id: UUID) -> int:
+        """Points the solver actually paid for hints on this placement."""
+        charged = session.hint_costs.get(str(placement_id), {})
+        return sum(max(0, points) for points in charged.values())
+
     async def hint(
         self, user_id: UUID, session_id: UUID, placement_id: UUID,
         hint_type: Literal["first_letter", "last_letter"], cost: int,
+        free_count: int = 0,
     ) -> HintResult:
         if hint_type not in ("first_letter", "last_letter") or type(cost) is not int or not 0 <= cost <= 2**31 - 1:
             raise ValueError("Invalid hint type or cost.")
+        if type(free_count) is not int or not 0 <= free_count <= 2**31 - 1:
+            raise ValueError("Invalid free hint count.")
         for _ in range(5):
             session, routes_json, segment = await self._locate(user_id, session_id, placement_id)
+            # The session's stored hints double as the "hints taken" counter:
+            # while it is below free_count every new hint costs nothing.
+            if free_count and sum(len(used) for used in session.hints.values()) < free_count:
+                cost = 0
             refs, state = self.sessions.segment_keys(session.round_id, segment.route_id)
             result = await self.generation.execute(
                 _HINT,

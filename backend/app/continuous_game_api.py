@@ -793,6 +793,7 @@ async def submit_guess(
         already_solved=result.result == "already_solved",
         points_awarded=result.points_awarded,
         revealed_word=result.revealed_word if result.result != "incorrect" else None,
+        hint_points_spent=result.hint_points_spent,
     )
     return GuessResponse(
         session=_session_projection(session),
@@ -816,7 +817,8 @@ async def request_hint(
     with _storage_errors(request):
         try:
             result = await services.segments.hint(
-                user.id, payload.session_id, payload.placement_id, payload.hint_type, cost
+                user.id, payload.session_id, payload.placement_id, payload.hint_type, cost,
+                free_count=services.settings.hint_free_count,
             )
         except SessionNotFound:
             raise _error(request, "session_not_found", status.HTTP_404_NOT_FOUND) from None

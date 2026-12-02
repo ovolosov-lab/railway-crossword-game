@@ -1692,7 +1692,9 @@ import {
         if (result.guess.result === "already_solved") {
           showMessage(t("already_solved"), "success");
         } else if (result.player?.state !== "won") {
-          showScoreReward(Math.max(0, Number(result.guess.points_awarded) || 0));
+          const gross = Math.max(0, Number(result.guess.points_awarded) || 0);
+          const spent = Math.max(0, Number(result.guess.hint_points_spent) || 0);
+          showScoreReward(gross - spent);
         }
       }
       if (["correct", "already_solved"].includes(result.guess?.result)) {
@@ -1880,7 +1882,9 @@ import {
     const y = anchor ? anchor.top : window.innerHeight / 2;
     const badge = document.createElement("div");
     badge.className = "reward-badge";
-    badge.textContent = `+${numberFormat.format(points)}`;
+    badge.textContent = points >= 0
+      ? `+${numberFormat.format(points)}`
+      : `−${numberFormat.format(-points)}`;
     badge.style.left = `${x}px`;
     badge.style.top = `${y - 12}px`;
     // Native showModal() dialogs render in the top layer above every page

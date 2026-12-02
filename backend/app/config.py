@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     frontend_sync_interval: float = Field(default=2.0, gt=0)
     hint_first_letter_cost: int = Field(default=20, ge=0)
     hint_last_letter_cost: int = Field(default=30, ge=0)
+    hint_free_count: int = Field(default=2, ge=0)
     log_file: Path = PROJECT_ROOT / "logs" / "app.log"
     log_rotation: str = "12 MB"
     log_retention: str = "2 days"

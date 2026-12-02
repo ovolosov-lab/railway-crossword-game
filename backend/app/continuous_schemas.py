@@ -149,6 +149,7 @@ class GuessProjection(Schema):
     already_solved: bool
     points_awarded: NonNegativeInt
     revealed_word: str | None = Field(default=None, min_length=1, max_length=100)
+    hint_points_spent: NonNegativeInt = Field(default=0)
 
     @model_validator(mode="after")
     def validate_revealed_word(self) -> GuessProjection:
