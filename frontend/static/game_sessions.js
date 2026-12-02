@@ -56,6 +56,7 @@ import {
     santaTrain: document.getElementById("victory-santa-train"),
     victoryAudio: document.getElementById("victory-audio"),
     trainAudio: document.getElementById("train-audio"),
+    scoresAudio: document.getElementById("scores-audio"),
     wordDialog: document.getElementById("word-dialog"),
     wordTitle: document.getElementById("word-dialog-title"),
     definition: document.getElementById("word-definition"),
@@ -105,8 +106,6 @@ import {
 
   const pendingOperations = new Map();
   let panState = null;
-  let clickX = 100;
-  let clickY = 100;
 
   function t(key, fallback = "") {
     return translations?.[key] || fallback || key;
@@ -1433,8 +1432,6 @@ import {
     if (event.ctrlKey || event.metaKey) return;
     const word = event.target.closest("[data-placement-id]");
     if (word) {
-      clickX = event.pageX;
-      clickY = event.pageY;      
       openPlacementDialog(word.getAttribute("data-placement-id"));
       return;
     }
@@ -1694,11 +1691,9 @@ import {
         setFeedback(el.wordFeedback, `${t("answer")}: ${result.guess.revealed_word}`, "success");
         if (result.guess.result === "already_solved") {
           showMessage(t("already_solved"), "success");
-        } else {
-          if (result.player?.state !== "won") {
-            showEmojiBlock();
-          }  
-        }  
+        } else if (result.player?.state !== "won") {
+          showScoreReward(Math.max(0, Number(result.guess.points_awarded) || 0));
+        }
       }
       if (["correct", "already_solved"].includes(result.guess?.result)) {
         state.activePlacementId = null;
@@ -1876,19 +1871,29 @@ import {
     });
   }
 
-  function showEmojiBlock() {
-      const emojiBlock = document.getElementById('emojiBlock');
-      const images = ['👏', '👌', '👍', '👋', '🏆'];
-
-      const randomIndex = Math.floor(Math.random() * images.length);
-      emojiBlock.innerHTML = images[randomIndex];
-      emojiBlock.style.left = `${clickX+20}px`;
-      emojiBlock.style.top = `${clickY+20}px`;
-      emojiBlock.classList.remove('hidden');
-
-      setTimeout(() => {
-        emojiBlock.classList.add('hidden');
-      }, 2300);
+  // Golden "+N points" reward: pops out of the answer button, rises and melts,
+  // with a short score chime. The badge outlives the closing word dialog.
+  function showScoreReward(points) {
+    if (!points) return;
+    const anchor = el.submitGuess?.getBoundingClientRect();
+    const x = anchor ? anchor.left + anchor.width / 2 : window.innerWidth / 2;
+    const y = anchor ? anchor.top : window.innerHeight / 2;
+    const badge = document.createElement("div");
+    badge.className = "reward-badge";
+    badge.textContent = `+${numberFormat.format(points)}`;
+    badge.style.left = `${x}px`;
+    badge.style.top = `${y - 12}px`;
+    // Native showModal() dialogs render in the top layer above every page
+    // z-index, so when the guess came from the mini-crossword dialog the
+    // badge must live inside it to stay visible.
+    const host = el.miniDialog?.open ? el.miniDialog : document.body;
+    host.append(badge);
+    badge.addEventListener("animationend", () => badge.remove(), { once: true });
+    if (el.scoresAudio) {
+      el.scoresAudio.currentTime = 0;
+      const play = el.scoresAudio.play();
+      if (play?.catch) play.catch(() => {});
+    }
   }
 
   el.mapScale.addEventListener("change", (event) => {
