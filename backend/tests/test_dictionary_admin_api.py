@@ -42,7 +42,7 @@ class DictionaryAdminEndpointTests(unittest.TestCase):
         )
         self.application.include_router(router)
         self.session = _FakeSession()
-        self.user = self.make_user("admin")
+        self.user = self.make_user("administrator")
         self.application.dependency_overrides[get_current_user] = self.current_user
         self.application.dependency_overrides[get_db] = self.database_session
         self.client = TestClient(self.application)
@@ -73,8 +73,8 @@ class DictionaryAdminEndpointTests(unittest.TestCase):
             "/admin/dictionary/",
             json={
                 "dictionary": [
-                    {"word": " лес ", "description": " Лесное растение "},
-                    {"word": "река", "description": "Водный поток"},
+                    {"word": " лес ", "description": " Лесное растение ", "language": "ru"},
+                    {"word": "река", "description": "Водный поток", "language": "ru"},
                 ]
             },
         )
@@ -108,7 +108,7 @@ class DictionaryAdminEndpointTests(unittest.TestCase):
 
         response = self.client.post(
             "/admin/dictionary/",
-            json={"dictionary": [{"word": "лес", "description": "Лесное растение"}]},
+            json={"dictionary": [{"word": "лес", "description": "Лесное растение", "language": "ru"}]},
         )
 
         self.assertEqual(response.status_code, 403)
@@ -132,8 +132,8 @@ class DictionaryAdminEndpointTests(unittest.TestCase):
             "/admin/dictionary/",
             json={
                 "dictionary": [
-                    {"word": "лес", "description": "Лесное растение"},
-                    {"word": "река", "description": "Водный поток"},
+                    {"word": "лес", "description": "Лесное растение", "language": "ru"},
+                    {"word": "река", "description": "Водный поток", "language": "ru"},
                 ]
             },
         )
@@ -146,7 +146,7 @@ class DictionaryAdminEndpointTests(unittest.TestCase):
         self.session.inserted_count = 0
         response = self.client.post(
             "/admin/dictionary/",
-            json={"dictionary": [{"word": "лес", "description": "Лесное растение"}]},
+            json={"dictionary": [{"word": "лес", "description": "Лесное растение", "language": "ru"}]},
         )
 
         self.assertEqual(response.status_code, 201)
@@ -158,7 +158,7 @@ class DictionaryAdminEndpointTests(unittest.TestCase):
 
         response = self.client.post(
             "/admin/dictionary/",
-            json={"dictionary": [{"word": "лес", "description": "Лесное растение"}]},
+            json={"dictionary": [{"word": "лес", "description": "Лесное растение", "language": "ru"}]},
         )
 
         self.assertEqual(response.status_code, 401)

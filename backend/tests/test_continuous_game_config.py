@@ -11,10 +11,22 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 class GameApplicationConfigurationTests(unittest.TestCase):
     def test_application_always_mounts_individual_session_api(self) -> None:
+        # FastAPI >= 0.165 mounts included routers lazily (_IncludedRouter),
+        # so per-route introspection via route.path is no longer possible.
+        # The endpoint is verified by its registered path instead: url_path_for
+        # resolves through the lazy structures, and a request proves the route
+        # answers (401 without authentication, never 404).
         code = (
             "import main; "
-            "print(next(route.endpoint.__module__ for route in main.app.routes "
-            "if getattr(route, 'path', '') == '/game/guess/'))"
+            "from fastapi.testclient import TestClient; "
+            "assert main.app.url_path_for('submit_guess') == '/game/guess/'; "
+            "client = TestClient(main.app); "
+            "response = client.post('/game/guess/', "
+            "json={'session_id': '00000000-0000-0000-0000-000000000000', "
+            "'placement_id': '00000000-0000-0000-0000-000000000000', "
+            "'answer': 'x'}); "
+            "assert response.status_code == 401, response.status_code; "
+            "print('mounted')"
         )
         environment = {
             **os.environ,
@@ -33,7 +45,7 @@ class GameApplicationConfigurationTests(unittest.TestCase):
 
         self.assertEqual(
             result.stdout.strip().splitlines()[-1],
-            "app.continuous_game_api",
+            "mounted",
         )
 
     def test_game_generation_bootstrap_requires_redis(self) -> None:

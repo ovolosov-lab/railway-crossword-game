@@ -31,6 +31,9 @@ CROSSING_MAX_PAIRS_LONG = 3
 SMALL_SEGMENT_MAX_CELLS = 31
 SMALL_SEGMENT_FREE_TARGET_PX = 52
 LARGE_SEGMENT_FREE_TARGET_PX = 78
+LONG_WORD_MIN_CELLS = 9
+LONG_WORD_FALLBACK_MIN_CELLS = 6
+LONG_WORD_SEGMENT_MIN_CELLS = 26
 DEFAULT_ATTEMPTS = 6
 
 
@@ -132,11 +135,38 @@ class SegmentSpec:
             return SMALL_SEGMENT_FREE_TARGET_PX
         return LARGE_SEGMENT_FREE_TARGET_PX
 
+    @property
+    def capacity_cells(self) -> int:
+        """Letter cells that fit on the segment, whichever limit binds first."""
+        return self.available_px // CELL_WIDTH_PX
+
+    @property
+    def requires_long_word(self) -> bool:
+        """ADR 0012: a segment fitting more than 25 cells carries one long word."""
+        return self.capacity_cells >= LONG_WORD_SEGMENT_MIN_CELLS
+
 
 def _width(words: Sequence[WordCandidate]) -> int:
     if not words:
         return 0
     return sum(word.cells for word in words) * CELL_WIDTH_PX + MIN_GAP_PX * (len(words) - 1)
+
+
+def _long_word_pick(
+    options: Sequence[WordCandidate], rng: random.Random
+) -> WordCandidate | None:
+    """ADR 0012: one guaranteed long word, else the longest available.
+
+    Returns ``None`` when even the fallback tier is empty, leaving the
+    segment to the regular uniform fill.
+    """
+    long_words = [word for word in options if word.cells >= LONG_WORD_MIN_CELLS]
+    if long_words:
+        return rng.choice(long_words)
+    longest = max(word.cells for word in options)
+    if longest < LONG_WORD_FALLBACK_MIN_CELLS:
+        return None
+    return rng.choice([word for word in options if word.cells == longest])
 
 
 def _fill(
@@ -147,6 +177,7 @@ def _fill(
     choose_action: ActionChooser,
     *,
     allow_two_letter_words: bool = True,
+    require_long_word: bool = False,
 ) -> list[WordCandidate]:
     words: list[WordCandidate] = []
     while True:
@@ -159,6 +190,11 @@ def _fill(
         ]
         if not options:
             return words
+        if require_long_word and not words:
+            forced = _long_word_pick(options, rng)
+            if forced is not None:
+                words.append(forced)
+                continue
         pick = rng.choice(options)
         if pick.letters <= SHORT_WORD_MAX_LETTERS:
             action = choose_action(rng)
@@ -666,7 +702,10 @@ def generate_segment_proposals(
     several randomized layouts is kept: first the one reaching the
     free-space target, then the fewest one-letter words, then (in a randomly
     selected per-segment mode) the fewest two-letter words, then the least
-    free space.
+    free space. A segment fitting more than ``LONG_WORD_SEGMENT_MIN_CELLS - 1``
+    cells starts every attempt with one forced word of at least
+    ``LONG_WORD_MIN_CELLS`` cells (ADR 0012); when none is free, the longest
+    available word of at least ``LONG_WORD_FALLBACK_MIN_CELLS`` cells is used.
     """
     if attempts < 1:
         raise CrosswordGenerationError("At least one generation attempt is required.")
@@ -702,6 +741,7 @@ def generate_segment_proposals(
                 rng,
                 choose_action,
                 allow_two_letter_words=allow_two_letter_words,
+                require_long_word=spec.requires_long_word,
             )
             for _ in range(attempts)
         )

@@ -324,6 +324,57 @@ class GeneratorTests(LayoutAssertions):
         self.assertEqual(first, second)
         self.assertNotEqual(first, third)
 
+    def test_long_segment_always_gets_one_word_of_nine_cells_or_more(self) -> None:
+        spec = SegmentSpec(1, 30, 780)
+        pool = [
+            word(1, "railroads"), word(2, "train"), word(3, "signal"),
+            word(4, "track"), word(5, "wagon"), word(6, "to"),
+        ]
+        for seed in range(20):
+            proposals = generate_segment_proposals(
+                [spec], pool, rng=random.Random(seed), choose_action=keep
+            )[1]
+            self.assertTrue(
+                any(len(p.word_text) >= 9 for p in proposals), texts(proposals)
+            )
+            self.assert_valid_layout(spec, proposals)
+
+    def test_capacity_boundary_of_the_long_word_guarantee(self) -> None:
+        self.assertFalse(SegmentSpec(1, 25, 650).requires_long_word)
+        self.assertTrue(SegmentSpec(1, 26, 676).requires_long_word)
+        # Pixel geometry can bind before the stored letter capacity.
+        self.assertFalse(SegmentSpec(1, 40, 650).requires_long_word)
+
+    def test_long_segment_falls_back_to_the_longest_available_word(self) -> None:
+        spec = SegmentSpec(1, 30, 780)
+        pool = [word(1, "signal"), word(2, "railway"), word(3, "train"), word(4, "track")]
+        for seed in range(20):
+            proposals = generate_segment_proposals(
+                [spec], pool, rng=random.Random(seed), choose_action=keep
+            )[1]
+            self.assertIn("railway", texts(proposals))
+            self.assert_valid_layout(spec, proposals)
+
+    def test_long_segment_without_fallback_words_stays_filled(self) -> None:
+        spec = SegmentSpec(1, 30, 780)
+        pool = [word(1, "train"), word(2, "track"), word(3, "wagon"), word(4, "cargo")]
+        for seed in range(10):
+            proposals = generate_segment_proposals(
+                [spec], pool, rng=random.Random(seed), choose_action=keep
+            )[1]
+            self.assertTrue(proposals, f"seed {seed} left the segment empty")
+            self.assert_valid_layout(spec, proposals)
+
+    def test_guarantee_skips_occupied_long_words(self) -> None:
+        spec = SegmentSpec(1, 30, 780)
+        pool = [word(1, "railroads"), word(2, "stationed"), word(3, "train")]
+        for seed in range(10):
+            proposals = generate_segment_proposals(
+                [spec], pool, occupied_words=["RAILROADS"],
+                rng=random.Random(seed), choose_action=keep,
+            )[1]
+            self.assertIn("stationed", texts(proposals))
+
     def test_invalid_requests_are_rejected(self) -> None:
         spec = SegmentSpec(1, 9, 234)
         with self.assertRaises(CrosswordGenerationError):
@@ -752,7 +803,9 @@ class RealCatalogComparisonTests(LayoutAssertions):
         self.assertAlmostEqual(old_shares[2], 0.0839, delta=0.001)
         self.assertGreaterEqual(two_share, 0.01)
         self.assertLessEqual(two_share, 0.05)
-        self.assertLessEqual(one_share, 0.0002)
+        # ADR 0012 forces long words, shrinking the total word count, so the
+        # one-letter share is recalibrated with headroom (observed: 0.0275%).
+        self.assertLessEqual(one_share, 0.0004)
         self.assertGreaterEqual(target_reached / total_segments, 0.95)
 
         # Each of 30 seeds covers all 46 routes. The six scores for one segment
