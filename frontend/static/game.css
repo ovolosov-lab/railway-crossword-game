@@ -661,7 +661,7 @@ body {
 .victory-trophy {
   position: absolute;
   top: 50%;
-  left: 8%;
+  left: 10%;
   width: clamp(120px, 14vw, 210px);
   max-height: 38vh;
   object-fit: contain;
@@ -1080,7 +1080,7 @@ body {
    rules (hidden locomotive, centred trophy) keep winning at their width. */
 @media (max-width: 1200px) {
   .victory-trophy {
-    left: max(8%, calc(60% - 44vh - clamp(60px, 7vw, 105px) - 14px));
+    left: max(11%, calc(60% - 44vh - clamp(60px, 7vw, 105px) - 14px));
     z-index: 1;
   }
 
