@@ -43,6 +43,40 @@ body {
   animation: reward-expand-fade 1.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Weather clouds drifting across the page while the game is being played.
+   The pass itself is driven by the JS scheduler (Web Animations API):
+   each pass gets a random top and a random pause before the next entry. */
+.game-cloud {
+  position: fixed;
+  left: -300px;
+  height: auto;
+  pointer-events: none;
+  z-index: 500;
+  filter: drop-shadow(0 8px 10px rgb(0 0 0 / 15%));
+  will-change: transform;
+}
+
+.cloud-1 { width: 140px; }
+.cloud-2 { width: 125px; opacity: 0.9; }
+.cloud-3 { width: 85px; opacity: 0.8; }
+
+/* На мобильных: убираем тяжёлую тень и уменьшаем размер облаков. */
+@media (max-width: 768px) {
+  .game-cloud {
+    filter: none;
+  }
+  .cloud-1 { width: 100px; }
+  .cloud-2 { width: 70px; }
+  .cloud-3 { width: 50px; }
+}
+
+/* Отключаем облака в режиме экономии заряда / уменьшения движения. */
+@media (prefers-reduced-motion: reduce) {
+  .game-cloud {
+    display: none;
+  }
+}
+
 @keyframes reward-expand-fade {
   0% {
     transform: translate(-50%, -50%) scale(0.25);
@@ -1036,7 +1070,24 @@ body {
     min-height: 110px;
     max-height: 110px;
   }
-}  
+}
+
+/* Small-but-not-phone screens: the trophy hugged the very left edge over the
+   sidebar, and the centered locomotive sat left of the map panel's middle.
+   The locomotive moves right of centre; the trophy's right edge is anchored
+   14px left of the gif's edge (gif = 88vh wide, centred at 60%), never
+   further left than the desktop 8%. Placed before the 900px block so phone
+   rules (hidden locomotive, centred trophy) keep winning at their width. */
+@media (max-width: 1200px) {
+  .victory-trophy {
+    left: max(8%, calc(60% - 44vh - clamp(60px, 7vw, 105px) - 14px));
+    z-index: 1;
+  }
+
+  .victory-locomotive {
+    left: 60%;
+  }
+}
 
 @media (max-width: 900px) {
   .game-shell {

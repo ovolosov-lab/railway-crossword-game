@@ -859,6 +859,7 @@ import {
     if (el.wordDialog.open) el.wordDialog.close();
     el.victoryOverlay.hidden = true;
     clearVictoryTimers();
+    setCloudsWanted(false);
     renderPlayer();
   }
 
@@ -881,6 +882,92 @@ import {
     el.victoryAudio.pause();
     el.victoryAudio.currentTime = 0;
   }
+
+  // --- Weather clouds: drift across the page only while the game is being played. ---
+  // Pure CSS cannot randomize the flight height or the pauses between entries,
+  // so each pass is a Web Animations API animation launched by a small scheduler:
+  // random top per pass, random pause (10–25 s) after each finish, next pass.
+  // prefers-reduced-motion hides the clouds via CSS and stops the scheduler here.
+  const CLOUD_PAUSE_MS = [10000, 25000];
+  const CLOUD_PERSONAS = [
+    { className: "cloud-1", passSeconds: 24, initialDelayMs: 0 },
+    { className: "cloud-2", passSeconds: 32, initialDelayMs: 7000 },
+    { className: "cloud-3", passSeconds: 42, initialDelayMs: 15000 },
+  ];
+  const cloudReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const cloudMobile = window.matchMedia("(max-width: 768px)");
+  const clouds = CLOUD_PERSONAS.map((persona) => ({
+    ...persona,
+    element: document.querySelector(`.${persona.className}`),
+    animation: null,
+    timer: null,
+  }));
+  let cloudsWanted = false;
+  let cloudsActive = false;
+
+  function launchCloud(cloud) {
+    if (!cloudsActive || !cloud.element) return;
+    // A fresh random distance from the top on every pass. Desktop clouds ride
+    // 100px lower than before (user request); phones keep their own range.
+    const [minTop, maxTop] = cloudMobile.matches ? [6, 70] : [110, 240];
+    cloud.element.style.top = `${Math.round(minTop + Math.random() * (maxTop - minTop))}px`;
+    // SVG elements have no `hidden` IDL property — toggle the attribute itself.
+    cloud.element.removeAttribute("hidden");
+    const durationMs = cloud.passSeconds * (0.85 + Math.random() * 0.3) * 1000;
+    const distancePx = window.innerWidth + 350;
+    cloud.animation = cloud.element.animate(
+      [
+        { transform: "translateX(0)" },
+        { transform: `translateX(${distancePx}px)` },
+      ],
+      { duration: durationMs, easing: "linear" }
+    );
+    cloud.animation.onfinish = () => {
+      cloud.animation = null;
+      scheduleCloud(cloud);
+    };
+  }
+
+  function scheduleCloud(cloud) {
+    if (!cloudsActive) return;
+    const pauseMs = CLOUD_PAUSE_MS[0] + Math.random() * (CLOUD_PAUSE_MS[1] - CLOUD_PAUSE_MS[0]);
+    cloud.timer = window.setTimeout(() => {
+      cloud.timer = null;
+      launchCloud(cloud);
+    }, pauseMs);
+  }
+
+  function syncClouds() {
+    const shouldRun = cloudsWanted && !cloudReducedMotion.matches;
+    if (shouldRun && !cloudsActive) {
+      cloudsActive = true;
+      for (const cloud of clouds) {
+        cloud.timer = window.setTimeout(() => {
+          cloud.timer = null;
+          launchCloud(cloud);
+        }, cloud.initialDelayMs);
+      }
+      return;
+    }
+    if (!shouldRun && cloudsActive) {
+      cloudsActive = false;
+      for (const cloud of clouds) {
+        if (cloud.timer !== null) window.clearTimeout(cloud.timer);
+        cloud.timer = null;
+        cloud.animation?.cancel();
+        cloud.animation = null;
+        cloud.element.setAttribute("hidden", "");
+      }
+    }
+  }
+
+  function setCloudsWanted(wanted) {
+    if (cloudsWanted === wanted) return;
+    cloudsWanted = wanted;
+    syncClouds();
+  }
+
+  cloudReducedMotion.addEventListener?.("change", syncClouds);
 
   function cancelSolvedSegmentTrain() {
     if (state.solvedSegmentFrame !== null) {
@@ -992,7 +1079,9 @@ import {
     return segments;
   }
 
-  function animateTrainAcrossSegments(segments, trainText, duration, frameKey, onComplete, trainImage = null) {
+  function animateTrainAcrossSegments(
+    segments, trainText, duration, frameKey, onComplete, trainImage = null, finalGap = 0
+  ) {
     const mapScale = el.victoryTrainOverlay.getBoundingClientRect().width / 4000;
     if (!segments.length || !mapScale) {
       onComplete();
@@ -1000,12 +1089,14 @@ import {
     }
 
     let train;
+    let noseOffset = 0;
     if (trainImage) {
       // train.png (148x39) faces left: mirror it so the nose leads on
       // rightward travel; the flip flag below re-orients it on the
       // angle-normalized segments.
       const height = 58;
       const width = Math.round(height * 148 / 39);
+      noseOffset = width / 2;
       train = svgElement("image", {
         class: "victory-train",
         href: trainImage,
@@ -1028,22 +1119,32 @@ import {
     }
     el.victoryTrainOverlay.replaceChildren(train);
 
-    const totalLength = segments.reduce((sum, segment) => sum + segment.length, 0);
+    // The last segment may stop short of its target (the victory train's nose
+    // halts at the terminal city rim instead of covering it).
+    const segmentLengths = segments.map((segment, index) =>
+      finalGap > 0 && index === segments.length - 1
+        ? Math.max(1, segment.length - finalGap)
+        : segment.length
+    );
+    const totalLength = segmentLengths.reduce((sum, length) => sum + length, 0);
     let startTime = null;
     const moveTrain = (timestamp) => {
       if (startTime === null) startTime = timestamp;
       const progress = Math.min(1, (timestamp - startTime) / duration);
       let distance = totalLength * progress;
-      let segment = segments[segments.length - 1];
-      for (const candidate of segments) {
-        if (distance <= candidate.length) {
-          segment = candidate;
+      let segmentIndex = segments.length - 1;
+      for (let index = 0; index < segments.length; index++) {
+        if (distance <= segmentLengths[index]) {
+          segmentIndex = index;
           break;
         }
-        distance -= candidate.length;
+        distance -= segmentLengths[index];
       }
+      const segment = segments[segmentIndex];
 
-      const segmentProgress = Math.min(1, distance / segment.length);
+      // Cap the travelled distance, not the ratio: the last segment's stop
+      // point must sit finalGap short of the target city, not on top of it.
+      const segmentProgress = Math.min(distance, segmentLengths[segmentIndex]) / segment.length;
       const dx = segment.targetX - segment.sourceX;
       const dy = segment.targetY - segment.sourceY;
       const centerX = segment.sourceX + dx * segmentProgress;
@@ -1064,7 +1165,14 @@ import {
       // Image trains keep their nose first: they natively face left, so mirror
       // by default and un-mirror on the normalized (reversed) segments.
       const scaleX = trainImage ? (reversed ? 1 : -1) : 1;
-      train.setAttribute("transform", `translate(${x} ${y}) rotate(${angle}) scale(${scaleX} 1)`);
+      // Image trains ride nose-on-rails: the inner translate shifts the image
+      // back by half its length, so the locomotive nose follows the route line
+      // exactly through the intermediate cities while the tail cuts corners.
+      const noseTransform = noseOffset ? ` translate(${noseOffset} 0)` : "";
+      train.setAttribute(
+        "transform",
+        `translate(${x} ${y}) rotate(${angle}) scale(${scaleX} 1)${noseTransform}`
+      );
 
       if (progress < 1) {
         state[frameKey] = window.requestAnimationFrame(moveTrain);
@@ -1134,8 +1242,11 @@ import {
   function animateVictoryTrain() {
     const segments = playerRouteSegments();
     const duration = Math.max(3300, Math.min(7500, segments.length * 1050));
+    // City circle r=18 (+stroke) → stop the nose at the terminal station rim.
+    const FINAL_STATION_GAP = 26;
     animateTrainAcrossSegments(
       segments, "", duration, "victoryFrame", finishVictoryTrain, "/static/img/train.png",
+      FINAL_STATION_GAP,
     );
   }
 
@@ -1161,6 +1272,9 @@ import {
     snapshot.session = merged.session || null;
     snapshot.player = merged.player || { state: "watching_stats", session_score: 0 };
     snapshot.crossword = merged.crossword || [];
+    // Clouds live only in the playing state: gone before the victory train
+    // starts (this snapshot branch runs earlier than the celebration) and on surrender.
+    setCloudsWanted(snapshot.player?.state === "playing");
     const currentSessionId = snapshot.session?.id == null ? null : String(snapshot.session.id);
     if (currentSessionId !== previousSessionId) {
       clearSolvedSegmentAnimations();
@@ -1189,7 +1303,13 @@ import {
     );
     updateSessionSummary();
     if (el.miniDialog?.open) renderMiniCrossword();
-    if (snapshot.player.state === "won" && previousPlayerState === "playing" && options.live !== false) {
+    // A polling sync may first observe the intermediate "finishing" state;
+    // the finale must fire on finishing → won as well, not only playing → won.
+    if (
+      snapshot.player.state === "won"
+      && ["playing", "finishing"].includes(previousPlayerState)
+      && options.live !== false
+    ) {
       // The whole-route victory train replaces the last segment's little
       // train — cancel it and go straight to the finale.
       cancelSolvedSegmentTrain();

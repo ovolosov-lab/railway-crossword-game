@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<style>
+  body {
+    background: #EEEEEE;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    margin: 0;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+
+  .game-cloud {
+    position: fixed;
+    left: -300px;
+    height: auto;
+    pointer-events: none;
+    z-index: 100;
+    filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.15));
+    animation: floatCloud linear infinite;
+  }
+
+  /* 1. Главное облако (ближе всего, крупнее и быстрее) */
+  .cloud-1 {
+    top: 35px;
+    width: 140px;
+    animation-duration: 24s;
+    animation-delay: 0s;
+  }
+
+  /* 2. Среднее облако (чуть ниже, плывёт чуть медленнее, стартует с задержкой) */
+  .cloud-2 {
+    top: 95px;
+    width: 125px;
+    opacity: 0.9;
+    animation-duration: 32s;
+    animation-delay: -10s; /* Отрицательная задержка: облако уже в пути при загрузке */
+  }
+
+  /* 3. Дальнее маленькое облачко (самое медленное, создаёт глубину) */
+  .cloud-3 {
+    top: 20px;
+    width: 85px;
+    opacity: 0.8;
+    animation-duration: 42s;
+    animation-delay: -22s;
+  }
+
+  @keyframes floatCloud {
+    0% {
+      transform: translateX(0);
+    }
+    100% {
+      transform: translateX(calc(100vw + 350px));
+    }
+  }
+
+  /* На мобильных: убираем тяжёлую тень и уменьшаем размер облаков */
+  @media (max-width: 768px) {
+    .game-cloud {
+      filter: none;
+    }
+    .cloud-1 { width: 100px; top: 20px; }
+    .cloud-2 { width: 70px;  top: 55px; }
+    .cloud-3 { width: 50px;  top: 12px; }
+  }
+
+  /* Отключаем анимацию, если у игрока включён режим экономии заряда/движения */
+  @media (prefers-reduced-motion: reduce) {
+    .game-cloud {
+      display: none;
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- Скрытый шаблон двойного облака (рисуется в памяти один раз) -->
+<svg style="display: none;" xmlns="http://w3.org">
+  <defs>
+    <path id="single-cloud" d="M 30 92 A 23 23 0 0 1 30 46 A 28 28 0 0 1 72 22 A 27 27 0 0 1 124 22 A 28 28 0 0 1 166 46 A 23 23 0 0 1 166 92 Z" />
+    
+    <g id="double-cloud">
+      <use href="#single-cloud" fill="#FFFFFF" stroke="#22B2C2" stroke-width="5.5" stroke-linejoin="round" />
+      <g transform="translate(88, 35) scale(0.81)">
+        <use href="#single-cloud" fill="#FFFFFF" stroke="#22B2C2" stroke-width="6.8" stroke-linejoin="round" />
+      </g>
+    </g>
+  </defs>
+</svg>
+
+<!-- Три облака на экране -->
+<svg class="game-cloud cloud-1" viewBox="0 0 260 135"><use href="#double-cloud" /></svg>
+<svg class="game-cloud cloud-2" viewBox="0 0 260 135"><use href="#double-cloud" /></svg>
+<svg class="game-cloud cloud-3" viewBox="0 0 260 135"><use href="#double-cloud" /></svg
+
+</body>
+</html>
