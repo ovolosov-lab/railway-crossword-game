@@ -168,7 +168,16 @@
             <p class="eyebrow">{{ the_word }}</p>
             <h2 id="word-dialog-title">{{ word_dialog_title }}</h2>
           </div>
-          <button class="dialog-close" id="close-word-dialog" type="button" aria-label="{{ close }}">×</button>
+          <div class="word-dialog-controls">
+            <button
+              class="dialog-control dialog-drag"
+              id="move-word-dialog"
+              type="button"
+              aria-label="{{ move_dialog }}"
+              title="{{ move_dialog }}"
+            >↔</button>
+            <button class="dialog-control dialog-close" id="close-word-dialog" type="button" aria-label="{{ close }}">×</button>
+          </div>
         </div>
         <p class="word-definition" id="word-definition"></p>
         <p class="word-length" id="word-length"></p>
@@ -202,7 +211,9 @@
             <p class="eyebrow">{{ mini_crossword_title }}</p>
             <h2 id="mini-crossword-title">{{ mini_crossword_title }}</h2>
           </div>
-          <button class="dialog-close" id="close-mini-crossword" type="button" aria-label="{{ close }}">×</button>
+          <div class="word-dialog-controls">
+            <button class="dialog-control dialog-close" id="close-mini-crossword" type="button" aria-label="{{ close }}">×</button>
+          </div>
         </div>
         <p class="mini-crossword-route" id="mini-crossword-route"></p>
         <div class="mini-grid" id="mini-grid"></div>

@@ -12,6 +12,33 @@
     overflow: hidden;
     font-family: system-ui, -apple-system, sans-serif;
   }
+  
+  dialog {
+    padding: 0;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+    /* Плавный возврат или движение, если нужно */
+    will-change: transform; 
+  }
+
+  .dialog-header {
+    background: none;
+    padding:0;
+	font-size:2.0rem;
+    cursor: grab;
+    user-select: none; /* Чтобы текст не выделялся при перетаскивании */
+	max-width:30px;
+	border:none;
+  }
+
+  .dialog-header:active {
+    cursor: grabbing;
+  }
+
+  .dialog-body {
+    padding: 16px;
+  }  
 
   .game-cloud {
     position: fixed;
@@ -78,6 +105,16 @@
 </head>
 <body>
 
+<dialog id="myDialog">
+  <div class="dialog-header" id="dragHandle">↔️</div>
+  <div class="dialog-body">
+    <p>Содержимое диалогового окна.</p>
+    <button onclick="myDialog.close()">Закрыть</button>
+  </div>
+</dialog>
+
+<button onclick="myDialog.showModal()">Открыть диалог</button>
+
 <!-- Скрытый шаблон двойного облака (рисуется в памяти один раз) -->
 <svg style="display: none;" xmlns="http://w3.org">
   <defs>
@@ -95,7 +132,48 @@
 <!-- Три облака на экране -->
 <svg class="game-cloud cloud-1" viewBox="0 0 260 135"><use href="#double-cloud" /></svg>
 <svg class="game-cloud cloud-2" viewBox="0 0 260 135"><use href="#double-cloud" /></svg>
-<svg class="game-cloud cloud-3" viewBox="0 0 260 135"><use href="#double-cloud" /></svg
+<svg class="game-cloud cloud-3" viewBox="0 0 260 135"><use href="#double-cloud" /></svg>
 
+<script>
+const dialog = document.getElementById('myDialog');
+const handle = document.getElementById('dragHandle');
+
+let isDragging = false;
+let startX = 0;
+let currentOffsetX = 0; // Текущее смещение окна
+const MAX_OFFSET = 350;   // Максимальный сдвиг вправо/влево (в пикселях)
+
+handle.addEventListener('pointerdown', (e) => {
+  isDragging = true;
+  // Запоминаем точку старта с учетом уже имеющегося сдвига
+  startX = e.clientX - currentOffsetX;
+  // Захватываем указатель, чтобы событие pointermove не терялось
+  handle.setPointerCapture(e.pointerId);
+});
+
+handle.addEventListener('pointermove', (e) => {
+  if (!isDragging) return;
+
+  // Вычисляем новое смещение
+  let nextOffsetX = e.clientX - startX;
+
+  // Ограничиваем сдвиг в пределах [-MAX_OFFSET, MAX_OFFSET]
+  currentOffsetX = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, nextOffsetX));
+
+  // Применяем сдвиг только по оси X
+  dialog.style.transform = `translateX(${currentOffsetX}px)`;
+});
+
+handle.addEventListener('pointerup', (e) => {
+  isDragging = false;
+  handle.releasePointerCapture(e.pointerId);
+});
+
+// Опционально: сбрасывать позицию при закрытии окна
+dialog.addEventListener('close', () => {
+  currentOffsetX = 0;
+  dialog.style.transform = 'translateX(0px)';
+});
+</script>
 </body>
 </html>

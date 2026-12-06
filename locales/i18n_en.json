@@ -36,6 +36,7 @@
         "the_word": "Crossword clue",  
         "word_dialog_title": "Definition",   
         "close": "Close",
+        "move_dialog": "Move the dialog left or right (arrow keys also work)",
         "your_answer": "Your answer",  
         "submit_guess": "Check Answer",   
         "hints": "Hints",   

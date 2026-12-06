@@ -914,6 +914,11 @@ body {
   backdrop-filter: blur(2px);
 }
 
+#word-dialog::backdrop {
+  background: rgb(20 35 29 / 14%);
+  backdrop-filter: none;
+}
+
 .word-dialog-content {
   padding: 24px;
 }
@@ -921,8 +926,15 @@ body {
 .word-dialog-heading {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 16px;
+}
+
+.word-dialog-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
 }
 
 .word-dialog-heading .eyebrow {
@@ -941,18 +953,40 @@ body {
   color: green;
 }
 
-.dialog-close {
+.dialog-control {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
   width: 36px;
   height: 36px;
-  border: 0;
+  padding: 0;
+  border: 1px solid rgb(82 99 90 / 18%);
   border-radius: 50%;
   color: #52635a;
   background: #bef0fc9c;
-  cursor: pointer;
   font: inherit;
-  font-size: 24px;
   line-height: 1;
-  padding-bottom: 5px;
+}
+
+.dialog-close {
+  cursor: pointer;
+  font-size: 24px;
+}
+
+.dialog-drag {
+  cursor: grab;
+  font-size: 20px;
+  touch-action: none;
+  user-select: none;
+}
+
+.dialog-drag:active {
+  cursor: grabbing;
+}
+
+.dialog-control:focus-visible {
+  outline: 3px solid rgb(37 99 235 / 40%);
+  outline-offset: 2px;
 }
 
 .word-definition {

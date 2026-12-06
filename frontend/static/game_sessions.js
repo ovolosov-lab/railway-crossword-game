@@ -59,6 +59,7 @@ import {
     scoresAudio: document.getElementById("scores-audio"),
     wordDialog: document.getElementById("word-dialog"),
     wordTitle: document.getElementById("word-dialog-title"),
+    moveWordDialog: document.getElementById("move-word-dialog"),
     definition: document.getElementById("word-definition"),
     wordLength: document.getElementById("word-length"),
     guessForm: document.getElementById("guess-form"),
@@ -106,6 +107,8 @@ import {
 
   const pendingOperations = new Map();
   let panState = null;
+  let wordDialogDrag = null;
+  let wordDialogOffsetX = 0;
 
   function t(key, fallback = "") {
     return translations?.[key] || fallback || key;
@@ -1615,6 +1618,50 @@ import {
     el.answer.focus();
   }
 
+  function wordDialogOffsetLimits() {
+    const controls = el.wordDialog.querySelector(".word-dialog-controls").getBoundingClientRect();
+    const margin = Math.min(16, window.innerWidth / 2);
+    return {
+      min: margin - controls.left + wordDialogOffsetX,
+      max: window.innerWidth - margin - controls.right + wordDialogOffsetX,
+    };
+  }
+
+  function setWordDialogOffset(offset) {
+    const { min, max } = wordDialogOffsetLimits();
+    wordDialogOffsetX = Math.max(min, Math.min(max, offset));
+    el.wordDialog.style.transform = `translateX(${wordDialogOffsetX}px)`;
+  }
+
+  function finishWordDialogDrag(event) {
+    if (!wordDialogDrag || event.pointerId !== wordDialogDrag.pointerId) return;
+    wordDialogDrag = null;
+  }
+
+  el.moveWordDialog.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    wordDialogDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startOffsetX: wordDialogOffsetX,
+    };
+    el.moveWordDialog.setPointerCapture(event.pointerId);
+  });
+  el.moveWordDialog.addEventListener("pointermove", (event) => {
+    if (!wordDialogDrag || event.pointerId !== wordDialogDrag.pointerId) return;
+    event.preventDefault();
+    setWordDialogOffset(wordDialogDrag.startOffsetX + event.clientX - wordDialogDrag.startX);
+  });
+  el.moveWordDialog.addEventListener("pointerup", finishWordDialogDrag);
+  el.moveWordDialog.addEventListener("pointercancel", finishWordDialogDrag);
+  el.moveWordDialog.addEventListener("lostpointercapture", finishWordDialogDrag);
+  el.moveWordDialog.addEventListener("keydown", (event) => {
+    const offset = event.key === "ArrowLeft" ? -40 : event.key === "ArrowRight" ? 40 : 0;
+    if (!offset) return;
+    event.preventDefault();
+    setWordDialogOffset(wordDialogOffsetX + offset);
+  });
+
   async function joinGame() {
     if (state.busy) return;
     const oldSessionId = snapshot.session?.id || null;
@@ -2047,6 +2094,14 @@ import {
   el.firstHint.addEventListener("click", () => requestHint("first_letter"));
   el.lastHint.addEventListener("click", () => requestHint("last_letter"));
   el.closeDialog.addEventListener("click", () => el.wordDialog.close());
+  el.wordDialog.addEventListener("close", () => {
+    if (wordDialogDrag && el.moveWordDialog.hasPointerCapture(wordDialogDrag.pointerId)) {
+      el.moveWordDialog.releasePointerCapture(wordDialogDrag.pointerId);
+    }
+    wordDialogDrag = null;
+    wordDialogOffsetX = 0;
+    el.wordDialog.style.transform = "";
+  });
   el.wordDialog.addEventListener("click", (event) => {
     if (event.target === el.wordDialog) el.wordDialog.close();
   });

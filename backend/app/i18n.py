@@ -22,7 +22,7 @@ REQUIRED_KEYS = {
             "leaderboard_title", "participant_count", "leaderboard_empty", "map_panel", "aria_label_main",
             "game_title2", "game_user", "map_help", "map_scroll", "aria_label_cities",
             "map_scroll_hint", "map_legend", "legend_traget", "map_scale", "victory_greet",
-            "trophy", "the_word", "word_dialog_title", "close", "your_answer",
+            "trophy", "the_word", "word_dialog_title", "close", "move_dialog", "your_answer",
             "submit_guess", "hints", "first_hint", "last_hint", "login_page_title",
             "register_page_title", "brand_aria_label", "brand_alt", "login_eyebrow",
             "login_heading", "login_intro", "email_label", "password_label",
