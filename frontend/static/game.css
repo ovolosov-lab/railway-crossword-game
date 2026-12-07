@@ -760,7 +760,8 @@ body {
 
 .map-route.is-selectable {
   stroke: #568e72;
-  stroke-width: 14;
+  /* 2px wider than the base route: an easier mouse/finger target. */
+  stroke-width: 16;
   opacity: 0.82;
   cursor: pointer;
   pointer-events: stroke;
@@ -787,7 +788,7 @@ body {
 .map-route.is-selectable:hover,
 .map-route.is-selectable:focus-visible {
   stroke: #1d805b;
-  stroke-width: 14;
+  stroke-width: 16;
   opacity: 1;
 }
 

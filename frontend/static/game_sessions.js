@@ -908,12 +908,16 @@ import {
   let cloudsWanted = false;
   let cloudsActive = false;
 
+  // The flight line drifts: every pass starts at the platform base and drops
+  // by a fresh random offset of 0–150px, so consecutive passes differ.
+  const CLOUD_LINE_DRIFT_PX = 150;
+
   function launchCloud(cloud) {
     if (!cloudsActive || !cloud.element) return;
-    // A fresh random distance from the top on every pass. Desktop clouds ride
-    // 100px lower than before (user request); phones keep their own range.
-    const [minTop, maxTop] = cloudMobile.matches ? [6, 70] : [110, 240];
-    cloud.element.style.top = `${Math.round(minTop + Math.random() * (maxTop - minTop))}px`;
+    // Desktop clouds ride 100px lower (user request); phones keep their base.
+    const baseTop = cloudMobile.matches ? 6 : 110;
+    const topPx = Math.round(baseTop + Math.random() * CLOUD_LINE_DRIFT_PX);
+    cloud.element.style.top = `${topPx}px`;
     // SVG elements have no `hidden` IDL property — toggle the attribute itself.
     cloud.element.removeAttribute("hidden");
     const durationMs = cloud.passSeconds * (0.85 + Math.random() * 0.3) * 1000;
@@ -2060,6 +2064,11 @@ import {
     const host = el.miniDialog?.open ? el.miniDialog : document.body;
     host.append(badge);
     badge.addEventListener("animationend", () => badge.remove(), { once: true });
+    // Closing the mini dialog mid-animation destroys the CSS animation, so
+    // animationend never fires and the badge would survive hidden inside the
+    // reused dialog — then replay its animation when the dialog reopens.
+    // The timeout fallback removes it regardless (remove is idempotent).
+    window.setTimeout(() => badge.remove(), 2000);
     if (el.scoresAudio) {
       el.scoresAudio.currentTime = 0;
       const play = el.scoresAudio.play();
@@ -2083,6 +2092,9 @@ import {
   });
   el.miniClose?.addEventListener("click", () => el.miniDialog.close());
   el.miniDialog?.addEventListener("close", () => {
+    // A reward badge caught mid-animation inside the dialog would otherwise
+    // sit hidden here and replay when the dialog is reopened for the next city.
+    el.miniDialog.querySelectorAll(".reward-badge").forEach((badge) => badge.remove());
     // Resume the segment trains (and the deferred victory) hidden behind the modal.
     playNextSolvedSegmentTrain();
   });
