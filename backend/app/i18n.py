@@ -56,6 +56,7 @@ REQUIRED_KEYS = {
             "surrendered", "hint_received", "route_already_solved", "no_available_route",
             "help_watching_stats", "help_selecting_route", "help_playing", "help_finishing", "start_city",
             "end_city", "session_finished", "help_route_start",
+            "hint_select_route_line", "hint_open_mini_crossword",
             "error_route", "route_confirmed", "error_words", "mess_game_finished",
             "error_confirm", "error_marshroot", "show_again", "deducted", "for_free",
             "correct", "answer", "word_length_one",

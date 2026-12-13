@@ -976,6 +976,52 @@ import {
 
   cloudReducedMotion.addEventListener?.("change", syncClouds);
 
+  // --- Teaching bubbles near the assigned start city (3 seconds). ---
+  // Shown on entering route selection and on entering the playing state,
+  // right next to the departure city circle.
+  function showCityHint(cityId, textKey) {
+    const circle = document.querySelector(`[data-city-id="${cityId}"] circle`);
+    const text = t(textKey);
+    if (!circle || !text) return;
+    // The playing transition does not auto-focus the map: the player may have
+    // scrolled far away while building the route. Bring the city into the
+    // visible map area before measuring, so the bubble really sits next to it.
+    if (el.mapScroll) {
+      const cr = circle.getBoundingClientRect();
+      const mr = el.mapScroll.getBoundingClientRect();
+      const outside = cr.bottom < mr.top || cr.top > mr.bottom || cr.right < mr.left || cr.left > mr.right;
+      if (outside) {
+        el.mapScroll.scrollLeft += (cr.x + cr.width / 2) - (mr.x + mr.width / 2);
+        el.mapScroll.scrollTop += (cr.y + cr.height / 2) - (mr.y + mr.height / 2);
+      }
+    }
+    const rect = circle.getBoundingClientRect();
+    const hint = document.createElement("div");
+    hint.className = "city-hint";
+    hint.textContent = text;
+    if (cloudMobile.matches) {
+      // Phones: simply centre the bubble — next-to-the-city placement would
+      // glue it to the screen edge on a narrow display.
+      document.body.append(hint);
+      const w = hint.offsetWidth;
+      hint.style.left = `${Math.max(8, Math.round((window.innerWidth - w) / 2))}px`;
+      hint.style.top = `${Math.max(56, Math.round(window.innerHeight * 0.12))}px`;
+    } else {
+      // Desktop: prefer the right side of the circle; fall back to the left, then clamp.
+      const bubbleWidth = 280;
+      let x = rect.right + 14;
+      if (x + bubbleWidth > window.innerWidth - 12) {
+        x = Math.max(12, rect.left - bubbleWidth - 14);
+      }
+      const y = Math.min(Math.max(12, rect.top - 14), window.innerHeight - 110);
+      hint.style.left = `${x}px`;
+      hint.style.top = `${y}px`;
+      document.body.append(hint);
+    }
+    // The timeout, not animationend, owns removal (zombie-badge lesson).
+    window.setTimeout(() => hint.remove(), 3200);
+  }
+
   function cancelSolvedSegmentTrain() {
     if (state.solvedSegmentFrame !== null) {
       window.cancelAnimationFrame(state.solvedSegmentFrame);
@@ -1305,6 +1351,17 @@ import {
       if (snapshot.session?.id) storageRemove(`railway:draft-route:${snapshot.session.id}`);
     }
     renderPlayer();
+    // Teaching bubbles at the two key "what do I do now?" moments: cities
+    // assigned → pick a green shimmering segment; crossword generated → open
+    // the mini-crossword from a city circle.
+    if (options.live !== false && snapshot.player.source_city_id) {
+      if (snapshot.player.state === "selecting_route" && previousPlayerState !== "selecting_route") {
+        showCityHint(snapshot.player.source_city_id, "hint_select_route_line");
+      }
+      if (snapshot.player.state === "playing" && previousPlayerState !== "playing") {
+        showCityHint(snapshot.player.source_city_id, "hint_open_mini_crossword");
+      }
+    }
     rememberSolvedSegments(
       options.live !== false && ["playing", "finishing", "won"].includes(snapshot.player.state),
     );
@@ -1571,6 +1628,38 @@ import {
     if (line) selectRoute(Number(line.getAttribute("data-route-id")));
   }
 
+  // Letters of a mini-crossword word revealed by SOLVED crossing words: the
+  // mini layout shares cells between words, so every cell of the target word
+  // covered by a solved word contributes its letter at that index.
+  function miniRevealedLetters(placementId) {
+    const layout = state.miniLayout;
+    if (!layout?.words) return new Map();
+    const target = layout.words.find((word) => String(word.placement_id) === String(placementId));
+    if (!target) return new Map();
+    const byPlacementId = new Map(
+      snapshot.crossword.map((placement) => [String(placement.placement_id), placement]),
+    );
+    const solvedCells = new Map();
+    for (const word of layout.words) {
+      const placement = byPlacementId.get(String(word.placement_id));
+      if (!placement?.is_guessed || !placement.word_text) continue;
+      const letters = Array.from(placement.word_text);
+      for (let index = 0; index < Number(word.letter_count); index += 1) {
+        const x = word.direction === "across" ? word.x + index : word.x;
+        const y = word.direction === "across" ? word.y : word.y + index;
+        solvedCells.set(`${x},${y}`, letters[index]);
+      }
+    }
+    const revealed = new Map();
+    for (let index = 0; index < Number(target.letter_count); index += 1) {
+      const x = target.direction === "across" ? target.x + index : target.x;
+      const y = target.direction === "across" ? target.y : target.y + index;
+      const letter = solvedCells.get(`${x},${y}`);
+      if (letter) revealed.set(index, letter.toLocaleUpperCase(locale));
+    }
+    return revealed;
+  }
+
   function renderActivePlacement() {
     const placement = snapshot.crossword.find((item) => item.placement_id === state.activePlacementId);
     if (!placement) return;
@@ -1584,6 +1673,20 @@ import {
       } else if (hint.hint_type === "last_letter" && placeholders.length) {
         placeholders[placeholders.length - 1] = hint.value.toLocaleUpperCase(locale);
       }
+    }
+    // Letters opened by solved crossing words join the hints in the
+    // placeholder: map perpendicular crossings (crossing_id pair) and any
+    // intersections inside the open mini-crossword layout.
+    const crossingLetters = revealedCrossingLetters(snapshot.crossword);
+    if (placement.crossing_id && placement.crossing_index != null) {
+      const letter = crossingLetters.get(placement.crossing_id);
+      const index = Number(placement.crossing_index);
+      if (letter && index >= 0 && index < placeholders.length) {
+        placeholders[index] = letter.toLocaleUpperCase(locale);
+      }
+    }
+    for (const [index, letter] of miniRevealedLetters(placement.placement_id)) {
+      if (index >= 0 && index < placeholders.length) placeholders[index] = letter;
     }
     el.answer.placeholder = placeholders.join("");
     const active = snapshot.player?.state === "playing" && !placement.is_guessed;
@@ -1691,9 +1794,17 @@ import {
       if (!applySnapshot(result, requestEpoch, { allowSessionReplacement: true, live: false })) {
         await reloadSessionSnapshot(requestEpoch, result.session.id);
         focusAssignedCities();
+        if (snapshot.player?.state === "selecting_route" && snapshot.player.source_city_id) {
+          showCityHint(snapshot.player.source_city_id, "hint_select_route_line");
+        }
         return;
       }
       focusAssignedCities();
+      // The join snapshot is applied as non-live (it may replace a session),
+      // so the in-applySnapshot bubble hook is skipped — show it here instead.
+      if (snapshot.player?.state === "selecting_route" && snapshot.player.source_city_id) {
+        showCityHint(snapshot.player.source_city_id, "hint_select_route_line");
+      }
       showMessage(t("help_route_start"), "success");
     } catch (error) {
       if (requestEpoch !== state.epoch) return;

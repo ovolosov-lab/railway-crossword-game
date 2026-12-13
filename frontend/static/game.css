@@ -43,6 +43,48 @@ body {
   animation: reward-expand-fade 1.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Transient teaching bubble near the assigned start city: appears for three
+   seconds when the player enters route selection / the playing state. */
+.city-hint {
+  position: fixed;
+  z-index: 900;
+  max-width: 280px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid #b6c3b8;
+  background: #f4f9f4;
+  color: #1f3d2b;
+  font-size: 14px;
+  line-height: 1.45;
+  box-shadow: 0 10px 20px rgb(20 45 30 / 28%);
+  pointer-events: none;
+  animation: city-hint-lifecycle 3s ease-in-out forwards;
+}
+
+@keyframes city-hint-lifecycle {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  7% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .city-hint {
+    animation: none;
+    opacity: 1;
+  }
+}
+
 /* Weather clouds drifting across the page while the game is being played.
    The pass itself is driven by the JS scheduler (Web Animations API):
    each pass gets a random top and a random pause before the next entry. */
