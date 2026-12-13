@@ -43,7 +43,7 @@ body {
   animation: reward-expand-fade 1.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Transient teaching bubble near the assigned start city: appears for three
+/* Transient teaching bubble near the assigned start city: appears for four
    seconds when the player enters route selection / the playing state. */
 .city-hint {
   position: fixed;
@@ -58,7 +58,12 @@ body {
   line-height: 1.45;
   box-shadow: 0 10px 20px rgb(20 45 30 / 28%);
   pointer-events: none;
-  animation: city-hint-lifecycle 3s ease-in-out forwards;
+  animation: city-hint-lifecycle 4s ease-in-out forwards;
+}
+
+.city-hint::before {
+  content: "💡";
+  margin-right: 8px;
 }
 
 @keyframes city-hint-lifecycle {

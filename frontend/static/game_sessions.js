@@ -976,7 +976,7 @@ import {
 
   cloudReducedMotion.addEventListener?.("change", syncClouds);
 
-  // --- Teaching bubbles near the assigned start city (3 seconds). ---
+  // --- Teaching bubbles near the assigned start city (4 seconds). ---
   // Shown on entering route selection and on entering the playing state,
   // right next to the departure city circle.
   function showCityHint(cityId, textKey) {
@@ -991,11 +991,10 @@ import {
       const mr = el.mapScroll.getBoundingClientRect();
       const outside = cr.bottom < mr.top || cr.top > mr.bottom || cr.right < mr.left || cr.left > mr.right;
       if (outside) {
-        el.mapScroll.scrollLeft += (cr.x + cr.width / 2) - (mr.x + mr.width / 2);
-        el.mapScroll.scrollTop += (cr.y + cr.height / 2) - (mr.y + mr.height / 2);
+        el.mapScroll.scrollLeft += (cr.x - cr.width / 2) - (mr.x + mr.width / 2);
+        el.mapScroll.scrollTop += (cr.y - cr.height / 2) - (mr.y + mr.height / 2);
       }
     }
-    const rect = circle.getBoundingClientRect();
     const hint = document.createElement("div");
     hint.className = "city-hint";
     hint.textContent = text;
@@ -1007,19 +1006,34 @@ import {
       hint.style.left = `${Math.max(8, Math.round((window.innerWidth - w) / 2))}px`;
       hint.style.top = `${Math.max(56, Math.round(window.innerHeight * 0.12))}px`;
     } else {
-      // Desktop: prefer the right side of the circle; fall back to the left, then clamp.
-      const bubbleWidth = 280;
-      let x = rect.right + 14;
-      if (x + bubbleWidth > window.innerWidth - 12) {
-        x = Math.max(12, rect.left - bubbleWidth - 14);
-      }
-      const y = Math.min(Math.max(12, rect.top - 14), window.innerHeight - 110);
-      hint.style.left = `${x}px`;
-      hint.style.top = `${y}px`;
+      // Desktop: prefer the right side of the circle; fall back to the left,
+      // then clamp. Re-query the circle every frame (drawMap rebuilds the
+      // whole overlay) and GLUE the bubble to the city: a late sync or focus
+      // pass can still scroll the map right after the join (observed +177px
+      // about two seconds later), and the bubble must follow the city.
+      const place = () => {
+        const liveCircle = document.querySelector(`[data-city-id="${cityId}"] circle`);
+        if (!liveCircle) return;
+        const rect = liveCircle.getBoundingClientRect();
+        const bubbleWidth = 280;
+        let x = rect.right + 14;
+        if (x + bubbleWidth > window.innerWidth - 12) {
+          x = Math.max(12, rect.left - bubbleWidth - 14);
+        }
+        const y = Math.min(Math.max(12, rect.top - 14), window.innerHeight - 110);
+        hint.style.left = `${x}px`;
+        hint.style.top = `${y}px`;
+      };
+      place();
       document.body.append(hint);
+      (function follow() {
+        if (!hint.isConnected) return;
+        place();
+        requestAnimationFrame(follow);
+      })();
     }
     // The timeout, not animationend, owns removal (zombie-badge lesson).
-    window.setTimeout(() => hint.remove(), 3200);
+    window.setTimeout(() => hint.remove(), 4200);
   }
 
   function cancelSolvedSegmentTrain() {
