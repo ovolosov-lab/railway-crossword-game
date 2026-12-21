@@ -839,6 +839,16 @@ body {
   opacity: 1;
 }
 
+/* Touch screens have no mouse precision: choosable lines grow another +2px
+   there so a finger can land on them reliably. */
+@media (pointer: coarse) {
+  .map-route.is-selectable,
+  .map-route.is-selectable:hover,
+  .map-route.is-selectable:focus-visible {
+    stroke-width: 18;
+  }
+}
+
 .map-route.is-selected {
   stroke: #5145e5;
   stroke-width: 14;
@@ -892,6 +902,32 @@ body {
 .map-city.is-visited {
   stroke: #1f53fc;
   stroke-width: 10;
+}
+
+/* Cities that can extend the route: tappable like their segment lines, and
+   they shimmer in step with them — touch screens have no cursor to hint. */
+.map-city.is-route-end {
+  cursor: pointer;
+}
+
+.map-city.is-route-end:not(.is-target) {
+  animation: route-end-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes route-end-pulse {
+  0%, 100% {
+    stroke: #179059;
+  }
+  50% {
+    stroke: #1d805b;
+    filter: drop-shadow(0 0 5px rgb(30 160 105 / 60%));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-city.is-route-end {
+    animation: none;
+  }
 }
 
 .map-city-label {

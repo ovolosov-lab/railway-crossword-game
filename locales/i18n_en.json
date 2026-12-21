@@ -136,7 +136,7 @@
         "error_connection": "No connection",
         "session_finished": "Your game session has already ended. Refresh the page to see the current state.",
         "help_route_start": "Cities assigned. Now build a route on the map.",
-        "hint_select_route_line": "Click on the green, shimmering line to select a section of the route to the next town.",
+        "hint_select_route_line": "Click the green, shimmering line or the next town's circle to select a section of the route.",
         "hint_open_mini_crossword": "Now click on a town circle to open the mini-crossword.",
         "error_route": "All valid city pairs are already assigned. Try joining the game a little later.",
         "route_confirmed": "Route confirmed. The crossword is ready — click the word cells.",

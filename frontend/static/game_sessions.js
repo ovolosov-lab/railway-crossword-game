@@ -249,6 +249,26 @@ import {
     return next !== null && !state.selectedCityIds.includes(next);
   }
 
+  // Segments that can extend the route right now, keyed by the city their far
+  // end lands on. Both the pulsing circles and the circle-tap selection read
+  // from this one map: a tap on a segment's far-city circle picks that
+  // segment because the thin shimmering line is a hard finger target. A
+  // circle only ever extends the route — cities already on the path stay
+  // silent, and trimming the draft stays a line-tap gesture.
+  function routeEndsByCity() {
+    const byCity = new Map();
+    if (snapshot.player?.state !== "selecting_route" || !state.selectedCityIds.length) return byCity;
+    const tail = state.selectedCityIds.at(-1);
+    for (const route of state.routes) {
+      if (state.selectedRouteIds.includes(Number(route.id))) continue;
+      if (!selectable(route)) continue;
+      const [source, target] = routeEndpoints(route);
+      const far = source === tail ? target : target === tail ? source : null;
+      if (far !== null && !byCity.has(far)) byCity.set(far, Number(route.id));
+    }
+    return byCity;
+  }
+
   function saveDraftRoute() {
     const sessionId = snapshot.session?.id;
     if (!sessionId) return;
@@ -670,6 +690,7 @@ import {
     }
 
     const miniSourceCityIds = miniCrosswordSourceCityIds();
+    const routeEnds = routeEndsByCity();
     for (const city of state.cities) {
       const left = Number(city.left);
       const top = Number(city.top);
@@ -677,6 +698,7 @@ import {
       if (Number(city.id) === Number(snapshot.player?.source_city_id)) classes.push("is-start");
       if (Number(city.id) === Number(snapshot.player?.target_city_id)) classes.push("is-target");
       if (visited.has(Number(city.id))) classes.push("is-visited");
+      if (routeEnds.has(Number(city.id))) classes.push("is-route-end");
       const isMiniSource = miniSourceCityIds.has(Number(city.id));
       if (isMiniSource) classes.push("is-mini-source");
       const group = svgElement("g", {
@@ -1639,7 +1661,16 @@ import {
       return;
     }
     const line = event.target.closest("[data-route-id]");
-    if (line) selectRoute(Number(line.getAttribute("data-route-id")));
+    if (line) {
+      selectRoute(Number(line.getAttribute("data-route-id")));
+      return;
+    }
+    // A tap on the circle of a segment's far city picks that segment: the
+    // thin shimmering line is a hard finger target on touch screens.
+    if (cityGroup) {
+      const routeId = routeEndsByCity().get(Number(cityGroup.getAttribute("data-city-id")));
+      if (routeId !== undefined) selectRoute(routeId);
+    }
   }
 
   // Letters of a mini-crossword word revealed by SOLVED crossing words: the
