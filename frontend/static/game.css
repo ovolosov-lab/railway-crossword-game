@@ -983,6 +983,22 @@ body {
   accent-color: #347e5a;
 }
 
+/* Zoom steps differ by screen width: narrow screens offer 50/75/100,
+   desktops keep 70/85/100. The 900px boundary matches the map's own
+   small-screen logic (the hidden ×0.85 helper applied in applyMapScale).
+   The selectors must out-rank ".map-scale-control label { inline-flex }". */
+@media (max-width: 900px) {
+  .map-scale-control .scale-desktop {
+    display: none;
+  }
+}
+
+@media (min-width: 901px) {
+  .map-scale-control .scale-mobile {
+    display: none;
+  }
+}
+
 .word-dialog {
   width: min(440px, calc(100vw - 32px));
   max-width: none;

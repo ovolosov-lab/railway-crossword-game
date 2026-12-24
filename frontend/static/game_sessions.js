@@ -1440,6 +1440,45 @@ import {
     return applySnapshot({ session: error.session, player: error.player }, expectedEpoch);
   }
 
+  // Visible zoom steps differ by screen width (50/75/100 under 900px,
+  // 70/85/100 above): the .scale-mobile/.scale-desktop CSS classes decide,
+  // so visibility is read from the DOM, not hardcoded per breakpoint.
+  function visibleScaleRadios() {
+    const radios = [...el.mapScale.querySelectorAll('input[name="map-scale"]')];
+    return radios.filter((radio) => {
+      const label = radio.closest("label");
+      return label && getComputedStyle(label).display !== "none";
+    });
+  }
+
+  function smallestVisibleScaleRadio() {
+    let smallest = null;
+    for (const radio of visibleScaleRadios()) {
+      if (!smallest || Number(radio.value) < Number(smallest.value)) smallest = radio;
+    }
+    return smallest;
+  }
+
+  // Crossing the 900px boundary must not strand the checked radio inside the
+  // hidden set: snap it to the closest visible step; the caller re-applies.
+  function snapMapScaleToVisible() {
+    const checked = el.mapScale.querySelector('input[name="map-scale"]:checked');
+    if (!checked) return;
+    const label = checked.closest("label");
+    if (!label || getComputedStyle(label).display !== "none") return;
+    const value = Number(checked.value);
+    let best = null;
+    let bestDistance = Infinity;
+    for (const radio of visibleScaleRadios()) {
+      const distance = Math.abs(Number(radio.value) - value);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = radio;
+      }
+    }
+    if (best) best.checked = true;
+  }
+
   function applyMapScale() {
     const selected = el.mapScale.querySelector('input[name="map-scale"]:checked');
     if (!selected) return;
@@ -1447,13 +1486,26 @@ import {
     el.mapCanvas.style.zoom = String(Number(selected.value) * mobileScale);
   }
 
+  // On phones the page stacks roughly two screens tall: the action buttons
+  // live in the top panel while the map sits below the fold. After join and
+  // route confirmation, walk the user down to the map so the teaching
+  // bubbles float over it instead of over the sidebar. Call this only AFTER
+  // the success-path DOM writes settle: scrollIntoView captures its target
+  // from a forced layout, and a sidebar message landing later shifts the
+  // target (observed +126px stale offset).
+  function revealMapOnMobile() {
+    if (!window.matchMedia("(max-width: 900px)").matches) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.mapScroll.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  }
+
   function focusAssignedCities() {
     const sourceId = Number(snapshot.player?.source_city_id);
     const targetId = Number(snapshot.player?.target_city_id);
     if (!Number.isSafeInteger(sourceId) || !Number.isSafeInteger(targetId)) return;
 
-    const scale70 = el.mapScale.querySelector('input[name="map-scale"][value="0.7"]');
-    if (scale70 && !scale70.checked) scale70.checked = true;
+    const smallest = smallestVisibleScaleRadio();
+    if (smallest && !smallest.checked) smallest.checked = true;
     applyMapScale();
 
     window.requestAnimationFrame(() => {
@@ -1842,6 +1894,7 @@ import {
         if (snapshot.player?.state === "selecting_route" && snapshot.player.source_city_id) {
           showCityHint(snapshot.player.source_city_id, "hint_select_route_line");
         }
+        revealMapOnMobile();
         return;
       }
       focusAssignedCities();
@@ -1851,6 +1904,7 @@ import {
         showCityHint(snapshot.player.source_city_id, "hint_select_route_line");
       }
       showMessage(t("help_route_start"), "success");
+      revealMapOnMobile();
     } catch (error) {
       if (requestEpoch !== state.epoch) return;
       if (error.status && error.status < 500 && error.code !== "join_result_unavailable"
@@ -1927,12 +1981,16 @@ import {
       storageRemove(`railway:draft-route:${sessionId}`);
       if (!applySnapshot(result, requestEpoch)) {
         await reloadSessionSnapshot(requestEpoch, sessionId);
+        revealMapOnMobile();
         return;
       }
       if (!Array.isArray(result.crossword) || result.player.state === "won") {
         await reloadSessionSnapshot(requestEpoch, sessionId);
       }
       showMessage(t("route_confirmed"), "success");
+      // The crossword lives on the map: bring it into the phone viewport so
+      // the playing-state bubble hovers over the map, not over the sidebar.
+      revealMapOnMobile();
     } catch (error) {
       if (requestEpoch === state.epoch) {
         if (!applyErrorProjection(error, requestEpoch, sessionId)) {
@@ -2274,6 +2332,14 @@ import {
     if (event.target === el.wordDialog) el.wordDialog.close();
   });
   window.addEventListener("resize", applyMapScale);
+  // Crossing the 900px boundary swaps the visible zoom-step set: snap a
+  // stranded checked radio to the closest visible step, then re-apply (the
+  // ×0.85 small-screen helper flips sides of the same boundary).
+  const scaleMobileMedia = window.matchMedia("(max-width: 900px)");
+  scaleMobileMedia.addEventListener?.("change", () => {
+    snapMapScaleToVisible();
+    applyMapScale();
+  });
 
   initMapPanning();
   applyMapScale();
