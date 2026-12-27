@@ -512,8 +512,15 @@ import {
         const x = word.direction === "across" ? word.x + index : word.x;
         const y = word.direction === "across" ? word.y : word.y + index;
         const key = `${x},${y}`;
-        if (!cells.has(key)) cells.set(key, { letter: null, verified: false, placementId: null });
+        if (!cells.has(key)) cells.set(key, { letter: null, verified: false, placementId: null, startAcross: false, startDown: false });
         const cell = cells.get(key);
+        // Word-start markers: index 0 of each word claims its first cell;
+        // the render loop shows the pale-green arrow only while the cell
+        // is still empty (letters take over as the grid fills).
+        if (index === 0) {
+          if (word.direction === "across") cell.startAcross = true;
+          else cell.startDown = true;
+        }
         // Verified letters (from solved words) outrank hint letters, so a cell
         // shared with a solved word always renders as verified green.
         if (solved) {
@@ -563,6 +570,11 @@ import {
           if (cell.placementId) {
             node.classList.add("is-clickable");
             node.dataset.miniPlacementId = cell.placementId;
+          }
+          if (!cell.letter) {
+            if (cell.startAcross && cell.startDown) node.classList.add("is-start-both");
+            else if (cell.startAcross) node.classList.add("is-start-across");
+            else if (cell.startDown) node.classList.add("is-start-down");
           }
         }
         el.miniGrid.append(node);
@@ -1369,6 +1381,25 @@ import {
     animateVictoryTrain();
   }
 
+  // Cheap content signatures for the idle-sync check below: the server's
+  // /game/sync/ always returns the full snapshot (fresh objects every poll),
+  // so reference equality cannot tell "nothing happened" apart.
+  function crosswordRenderSignature(crossword) {
+    if (!Array.isArray(crossword)) return "";
+    return crossword
+      .map((placement) => `${placement.placement_id}:${placement.is_guessed ? 1 : 0}:${(placement.hints || []).length}`)
+      .join("|");
+  }
+
+  function playerRenderSignature(player) {
+    if (!player) return "";
+    return [
+      player.state,
+      Number(player.session_score) || 0,
+      (player.route_ids || []).map(Number).join(","),
+    ].join("|");
+  }
+
   function applySnapshot(incoming, expectedEpoch, options = {}) {
     if (expectedEpoch !== state.epoch) return false;
     const previousPlayerState = snapshot.player?.state;
@@ -1381,6 +1412,18 @@ import {
     }
     const merged = mergeSessionSnapshot(snapshot, incoming, options);
     if (!merged) return false;
+    // Idle sync: same session, same version/status, same player face and the
+    // same crossword content — the snapshot fields are still refreshed, but
+    // the full SVG-overlay rebuild (drawMap) is skipped: it recreates every
+    // map node on the main thread and used to stutter the clouds and the
+    // map scroll once per poll even when nothing in the game had changed.
+    const idleUpdate = previousSessionId !== null
+      && merged.session != null
+      && String(merged.session.id) === previousSessionId
+      && merged.session.state_version === snapshot.session?.state_version
+      && merged.session.status === snapshot.session?.status
+      && playerRenderSignature(merged.player) === playerRenderSignature(snapshot.player)
+      && crosswordRenderSignature(merged.crossword) === crosswordRenderSignature(snapshot.crossword);
     snapshot.session = merged.session || null;
     snapshot.player = merged.player || { state: "watching_stats", session_score: 0 };
     snapshot.crossword = merged.crossword || [];
@@ -1409,7 +1452,8 @@ import {
       state.selectedCityIds = [];
       if (snapshot.session?.id) storageRemove(`railway:draft-route:${snapshot.session.id}`);
     }
-    renderPlayer();
+    // Nothing render-relevant changed — skip drawMap/panels, keep the hooks.
+    if (!idleUpdate) renderPlayer();
     // Teaching bubbles at the two key "what do I do now?" moments: cities
     // assigned → pick a green shimmering segment; crossword generated → open
     // the mini-crossword from a city circle.
@@ -1425,7 +1469,7 @@ import {
       options.live !== false && ["playing", "finishing", "won"].includes(snapshot.player.state),
     );
     updateSessionSummary();
-    if (el.miniDialog?.open) renderMiniCrossword();
+    if (el.miniDialog?.open && !idleUpdate) renderMiniCrossword();
     // A polling sync may first observe the intermediate "finishing" state;
     // the finale must fire on finishing → won as well, not only playing → won.
     if (

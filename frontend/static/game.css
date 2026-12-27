@@ -103,6 +103,15 @@ body {
   will-change: transform;
 }
 
+/* The wrapper <div> carries the transform animation: HTML transforms run on
+   the compositor, so main-thread map-overlay rebuilds cannot stutter the
+   flight (SVG-root animations stay on the main thread in Chromium). */
+.game-cloud svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .cloud-1 { width: 140px; }
 .cloud-2 { width: 125px; opacity: 0.9; }
 .cloud-3 { width: 85px; opacity: 0.8; }
@@ -324,6 +333,7 @@ body {
 }
 
 .mini-cell {
+  position: relative;
   width: var(--mini-cell, 34px);
   height: var(--mini-cell, 34px);
   font-size: calc(var(--mini-cell, 34px) * 0.47);
@@ -336,6 +346,34 @@ body {
   color: #263d35;
   background: #fff;
   user-select: none;
+}
+
+/* Word-start arrows (classic print-crossword convention): a pale-green
+   marker in the first cell of each word, shown only while the cell is
+   empty — letters replace the arrows as the grid fills. One cell that
+   starts both an across and a down word gets the 45° diagonal variant. */
+.mini-cell.is-start-across::before,
+.mini-cell.is-start-down::before,
+.mini-cell.is-start-both::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 8px solid rgb(52 126 90 / 45%);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.mini-cell.is-start-down::before {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.mini-cell.is-start-both::before {
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .mini-cell.is-blank {

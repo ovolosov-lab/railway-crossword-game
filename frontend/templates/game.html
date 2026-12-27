@@ -6,11 +6,11 @@
     <meta name="csrf-cookie-name" content="{{ csrf_cookie_name }}">
     <title>{{ html_title }}</title>
     <link rel="stylesheet" href="/static/auth.css">
-    <link rel="stylesheet" href="/static/game.css?v=20261225-2">
+    <link rel="stylesheet" href="/static/game.css?v=20261227-2">
     <link rel="icon" href="/static/favicon.ico" sizes="any">
     <script src="/static/confetti.js" defer></script>
     <script id="i18n-data" type="application/json">{{ {"lang": lang, "js": translations} | tojson }}</script>
-    <script type="module" src="/static/game_sessions.js?v=20261225-2"></script>
+    <script type="module" src="/static/game_sessions.js?v=20261227-2"></script>
   </head>
   <body>
     <main
@@ -159,9 +159,15 @@
         </g>
       </defs>
     </svg>
-    <svg class="game-cloud cloud-1" viewBox="0 0 260 135" aria-hidden="true" hidden><use href="#double-cloud" /></svg>
-    <svg class="game-cloud cloud-2" viewBox="0 0 260 135" aria-hidden="true" hidden><use href="#double-cloud" /></svg>
-    <svg class="game-cloud cloud-3" viewBox="0 0 260 135" aria-hidden="true" hidden><use href="#double-cloud" /></svg>
+    <div class="game-cloud cloud-1" aria-hidden="true" hidden>
+      <svg viewBox="0 0 260 135"><use href="#double-cloud" /></svg>
+    </div>
+    <div class="game-cloud cloud-2" aria-hidden="true" hidden>
+      <svg viewBox="0 0 260 135"><use href="#double-cloud" /></svg>
+    </div>
+    <div class="game-cloud cloud-3" aria-hidden="true" hidden>
+      <svg viewBox="0 0 260 135"><use href="#double-cloud" /></svg>
+    </div>
 
     <dialog class="word-dialog" id="word-dialog" aria-labelledby="word-dialog-title">
       <form class="word-dialog-content" id="guess-form">
