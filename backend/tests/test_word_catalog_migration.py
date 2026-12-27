@@ -19,6 +19,10 @@ if MIGRATION_SPEC is None or MIGRATION_SPEC.loader is None:
 MIGRATION = importlib.util.module_from_spec(MIGRATION_SPEC)
 MIGRATION_SPEC.loader.exec_module(MIGRATION)
 
+# The numbered ru word files were deliberately removed from the repository
+# (they now live in D:\docs\words); the full-series tests need them checked out.
+RU_CORPUS_IN_REPO = (MIGRATION_PATH.parents[1] / "words" / "1.csv").exists()
+
 
 class WordCatalogMigrationTests(unittest.TestCase):
     @classmethod
@@ -38,12 +42,20 @@ class WordCatalogMigrationTests(unittest.TestCase):
             self.assertLessEqual(len(word_text), 100)
             self.assertTrue(str(row["definition"]).strip())
 
+    @unittest.skipUnless(
+        RU_CORPUS_IN_REPO,
+        "numbered ru word files are not checked out (moved to D:/docs/words)",
+    )
     def test_numeric_file_names_are_sorted_and_part_numbers_are_unique(self) -> None:
         numbers = [int(path.stem) for path in MIGRATION._word_files()]
         self.assertEqual(numbers, sorted(numbers))
         self.assertEqual(len(numbers), len(set(numbers)))
         self.assertIn(1, numbers)
 
+    @unittest.skipUnless(
+        RU_CORPUS_IN_REPO,
+        "numbered ru word files are not checked out (moved to D:/docs/words)",
+    )
     def test_first_duplicate_occurrence_is_kept(self) -> None:
         first_occurrence: tuple[str, str] | None = None
         duplicate_occurrences = 0

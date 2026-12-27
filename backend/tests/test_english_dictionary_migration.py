@@ -27,6 +27,10 @@ if SPEC is None or SPEC.loader is None:
 MIGRATION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MIGRATION)
 
+# The full en word corpus was deliberately removed from the repository
+# (it now lives in D:\docs\words); the real-catalog test needs it checked out.
+EN_CORPUS_IN_REPO = (MIGRATION_PATH.parents[1] / "words" / "en" / "1.csv").exists()
+
 
 def run_migration(connection, action):
     with Operations.context(MigrationContext.configure(connection)):
@@ -35,6 +39,10 @@ def run_migration(connection, action):
 
 
 class EnglishCatalogTests(unittest.TestCase):
+    @unittest.skipUnless(
+        EN_CORPUS_IN_REPO,
+        "en word corpus is not checked out (moved to D:/docs/words)",
+    )
     def test_real_catalog_and_normalized_duplicates(self) -> None:
         rows = MIGRATION._read_catalog()
         self.assertGreater(len(rows), 600)

@@ -86,6 +86,7 @@ import {
     selectedCityIds: [],
     activePlacementId: null,
     busy: false,
+    authExpiryReported: false,
     syncInFlight: false,
     epoch: 0,
     syncTimer: null,
@@ -120,6 +121,9 @@ import {
   }
 
   function showMessage(message, kind = "error") {
+    // The expiry banner carries a re-login link — don't let follow-up error
+    // text of the same dead session overwrite it.
+    if (state.authExpiryReported) return;
     el.message.textContent = message || "";
     el.message.dataset.kind = kind;
     el.message.hidden = !message;
@@ -129,6 +133,21 @@ import {
     el.message.textContent = "";
     el.message.hidden = true;
     delete el.message.dataset.kind;
+  }
+
+  // A 401 means the auth cookie expired mid-game (sliding renewal keeps
+  // active players in, but a long break still logs them out). Stop the
+  // silent polling and say it plainly with a re-login link instead of
+  // letting the page freeze and dump the player on /login/ unexplained.
+  function reportAuthExpiry() {
+    state.authExpiryReported = true;
+    stopSyncPolling();
+    const link = document.createElement("a");
+    link.href = "/login/";
+    link.textContent = t("login_submit");
+    el.message.replaceChildren(`${t("session_expired")} `, link);
+    el.message.dataset.kind = "error";
+    el.message.hidden = false;
   }
 
   function getCsrfToken() {
@@ -158,6 +177,7 @@ import {
       throw new Error(t("error_response"));
     }
     if (!response.ok) {
+      if (response.status === 401) reportAuthExpiry();
       const error = new Error(body?.error?.message || localErrorMessage(body?.error?.code));
       error.code = body?.error?.code;
       error.status = response.status;
@@ -166,6 +186,9 @@ import {
       error.retryAfter = response.headers.get("Retry-After");
       throw error;
     }
+    // A later success means the cookie was renewed elsewhere (e.g. another
+    // tab logged in): allow the banner back for a future expiry.
+    if (state.authExpiryReported) state.authExpiryReported = false;
     return body;
   }
 

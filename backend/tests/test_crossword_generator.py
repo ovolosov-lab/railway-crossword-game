@@ -38,6 +38,10 @@ from app.game_sessions import GameSessions
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 
+# The real-catalog benchmarks need the full en word corpus, which was
+# deliberately removed from the repository (it now lives in D:\docs\words).
+EN_CORPUS_IN_REPO = (MIGRATIONS / "words" / "en" / "1.csv").exists()
+
 
 def word(word_id: int, text: str) -> WordCandidate:
     return WordCandidate(word_id, text, f"Clue for {text}")
@@ -701,6 +705,10 @@ def legacy_layout(spec: SegmentSpec, pool, rng) -> list[WordCandidate]:
     return words
 
 
+@unittest.skipUnless(
+    EN_CORPUS_IN_REPO,
+    "en word corpus is not checked out (moved to D:/docs/words)",
+)
 class RealCatalogComparisonTests(LayoutAssertions):
     SEEDS = range(30)
 

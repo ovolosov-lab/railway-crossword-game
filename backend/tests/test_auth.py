@@ -46,7 +46,9 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         credentials = UserLogin.model_validate(
             {"email": email, "password": password or self.password}
         )
-        with patch("app.auth.get_settings", return_value=self.settings):
+        with patch("app.auth.get_settings", return_value=self.settings), patch(
+            "app.security.get_settings", return_value=self.settings
+        ):
             body = await auth.login(credentials, response, self.session)
         return response, body
 

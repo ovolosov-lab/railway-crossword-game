@@ -1,11 +1,14 @@
 import unittest
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import jwt
 from fastapi.testclient import TestClient
 
 from app.auth import create_access_token
+from app.config import get_settings
 from app.database import get_db
 from app.models import User
 from app.security import get_authenticated_user
@@ -153,8 +156,8 @@ class LoginPageTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("map-player", response.text)
-        self.assertIn('href="/static/game.css"', response.text)
-        self.assertIn('type="module" src="/static/game_sessions.js"', response.text)
+        self.assertIn('href="/static/game.css', response.text)
+        self.assertIn('type="module" src="/static/game_sessions.js', response.text)
         self.assertIn('id="Layer_1" class="map-image"', response.text)
         self.assertNotIn('src="/static/img/map.svg"', response.text)
         self.assertIn('class="map-scale-control"', response.text)
@@ -205,6 +208,103 @@ class LoginPageTests(unittest.TestCase):
         self.assertIn("<svg", trophy.text)
         self.assertEqual(locomotive.status_code, 200)
         self.assertGreater(len(locomotive.content), 0)
+
+
+class SlidingSessionTests(unittest.TestCase):
+    """Active players keep their session: once less than half the token
+    lifetime remains, any authenticated request slides both cookies forward."""
+
+    def setUp(self) -> None:
+        self.settings = get_settings()
+        self.user = User(
+            id=uuid4(),
+            username="sliding-player",
+            email="sliding@example.com",
+            hashed_password="not-used-by-this-test",
+            is_active=True,
+        )
+        session = AsyncMock()
+        session.scalar.return_value = self.user
+
+        async def override_get_db():
+            return session
+
+        app.dependency_overrides[get_db] = override_get_db
+
+    def tearDown(self) -> None:
+        app.dependency_overrides.pop(get_db, None)
+
+    @staticmethod
+    def make_token(user_id: UUID, minutes_to_live: float) -> str:
+        settings = get_settings()
+        now = datetime.now(timezone.utc)
+        return jwt.encode(
+            {
+                "sub": str(user_id),
+                "iat": now,
+                "exp": now + timedelta(minutes=minutes_to_live),
+            },
+            settings.jwt_secret.get_secret_value(),
+            algorithm=settings.jwt_algorithm,
+        )
+
+    def set_cookie_headers(self, response) -> dict[str, list[str]]:
+        by_cookie: dict[str, list[str]] = {}
+        for header in response.headers.get_list("set-cookie"):
+            name = header.split("=", 1)[0]
+            by_cookie.setdefault(name, []).append(header)
+        return by_cookie
+
+    def test_fresh_token_is_not_renewed(self) -> None:
+        with client_without_lifespan(follow_redirects=False) as client:
+            client.cookies.set(self.settings.auth_cookie_name, create_access_token(self.user.id))
+            response = client.get("/")
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/game/")
+        self.assertNotIn(self.settings.auth_cookie_name, self.set_cookie_headers(response))
+
+    def test_half_expired_token_renews_auth_and_csrf_cookies(self) -> None:
+        stale_token = self.make_token(self.user.id, minutes_to_live=30)  # < half of 120
+        csrf_value = "test-nonce.test-signature"
+
+        with client_without_lifespan(follow_redirects=False) as client:
+            client.cookies.set(self.settings.auth_cookie_name, stale_token)
+            client.cookies.set(self.settings.csrf_cookie_name, csrf_value)
+            response = client.get("/")
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/game/")
+        cookies = self.set_cookie_headers(response)
+
+        renewed_auth = cookies.get(self.settings.auth_cookie_name, [])
+        renewed_csrf = cookies.get(self.settings.csrf_cookie_name, [])
+        self.assertEqual(len(renewed_auth), 1)
+        self.assertEqual(len(renewed_csrf), 1)
+
+        # The CSRF cookie keeps its value: it is re-extended, not rotated.
+        self.assertIn(csrf_value, renewed_csrf[0])
+
+        # The fresh token again carries (almost) the full lifetime.
+        new_token = renewed_auth[0].split("=", 1)[1].split(";", 1)[0]
+        claims = jwt.decode(
+            new_token,
+            self.settings.jwt_secret.get_secret_value(),
+            algorithms=[self.settings.jwt_algorithm],
+        )
+        remaining = claims["exp"] - datetime.now(timezone.utc).timestamp()
+        self.assertGreater(remaining, self.settings.access_token_expire_minutes * 60 * 0.9)
+
+    def test_expired_token_redirects_without_renewal(self) -> None:
+        expired_token = self.make_token(self.user.id, minutes_to_live=-5)
+
+        with client_without_lifespan(follow_redirects=False) as client:
+            client.cookies.set(self.settings.auth_cookie_name, expired_token)
+            response = client.get("/")
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/login/")
+        self.assertEqual(self.set_cookie_headers(response), {})
 
 
 if __name__ == "__main__":

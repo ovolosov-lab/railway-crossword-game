@@ -39,7 +39,7 @@ from app.game_victories import GameVictories
 from app.i18n import load_translations
 from app.models import User
 from app.periodic_task import AsyncPeriodicTask
-from app.security import get_authenticated_user
+from app.security import create_access_token, get_authenticated_user, set_auth_cookies
 
 settings = get_settings()
 PENDING_VICTORY_RETRY_INTERVAL_SECONDS = 40
@@ -138,6 +138,22 @@ app = FastAPI(
         RequestValidationError: request_validation_exception_handler,
     },
 )
+
+
+@app.middleware("http")
+async def renew_auth_cookies(request: Request, call_next):
+    """Sliding sessions: write renewed auth cookies onto any response
+    (redirects, templates and JSON alike) when the authentication
+    dependency marked a renewal on request.state."""
+    response = await call_next(request)
+    renewal = getattr(request.state, "auth_renewal", None)
+    if renewal is not None:
+        set_auth_cookies(
+            response,
+            token=create_access_token(renewal["user_id"]),
+            csrf_token=renewal["csrf_token"],
+        )
+    return response
 
 
 @app.middleware("http")

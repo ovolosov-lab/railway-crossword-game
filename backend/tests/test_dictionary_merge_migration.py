@@ -21,8 +21,16 @@ if MIGRATION_SPEC is None or MIGRATION_SPEC.loader is None:
 MIGRATION = importlib.util.module_from_spec(MIGRATION_SPEC)
 MIGRATION_SPEC.loader.exec_module(MIGRATION)
 
+# The numbered ru word files were deliberately removed from the repository
+# (they now live in D:\docs\words); the full-series test needs them checked out.
+RU_CORPUS_IN_REPO = (MIGRATION_PATH.parents[1] / "words" / "1.csv").exists()
+
 
 class DictionaryMergeMigrationTests(unittest.TestCase):
+    @unittest.skipUnless(
+        RU_CORPUS_IN_REPO,
+        "numbered ru word files are not checked out (moved to D:/docs/words)",
+    )
     def test_last_normalized_duplicate_occurrence_wins(self) -> None:
         rows, duplicate_occurrences = MIGRATION._read_word_catalog()
         pizza_key = MIGRATION._normalized_duplicate_key("пицца")

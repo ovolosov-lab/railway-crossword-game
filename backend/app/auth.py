@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import uuid4
 
-import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
@@ -19,7 +18,10 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import User
 from app.schemas import UserLogin, UserRead, UserRegister
-from app.security import create_csrf_token
+
+# create_access_token is re-exported here for existing callers (tests); the
+# implementation lives in app.security next to the cookie helpers.
+from app.security import create_access_token, create_csrf_token, set_auth_cookies
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -29,21 +31,6 @@ password_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 @lru_cache(maxsize=1)
 def _dummy_password_hash() -> str:
     return password_context.hash("invalid-user-password-placeholder")
-
-
-def create_access_token(user_id: UUID) -> str:
-    settings = get_settings()
-    issued_at = datetime.now(timezone.utc)
-    expires_at = issued_at + timedelta(minutes=settings.access_token_expire_minutes)
-    return jwt.encode(
-        {
-            "sub": str(user_id),
-            "iat": issued_at,
-            "exp": expires_at,
-        },
-        settings.jwt_secret.get_secret_value(),
-        algorithm=settings.jwt_algorithm,
-    )
 
 
 async def verify_password(password: str, hashed_password: str) -> bool:
@@ -201,23 +188,10 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    response.set_cookie(
-        key=settings.auth_cookie_name,
-        value=create_access_token(user.id),
-        max_age=settings.access_token_expire_minutes * 60,
-        httponly=True,
-        secure=settings.app_env.casefold() != "development",
-        samesite=settings.auth_cookie_samesite,
-        path="/",
-    )
-    response.set_cookie(
-        key=settings.csrf_cookie_name,
-        value=create_csrf_token(settings.jwt_secret.get_secret_value()),
-        max_age=settings.access_token_expire_minutes * 60,
-        httponly=False,
-        secure=settings.app_env.casefold() != "development",
-        samesite=settings.auth_cookie_samesite,
-        path="/",
+    set_auth_cookies(
+        response,
+        token=create_access_token(user.id),
+        csrf_token=create_csrf_token(settings.jwt_secret.get_secret_value()),
     )
     logger.info("User authenticated: {}", user.id)
     return {"status": "authenticated"}
