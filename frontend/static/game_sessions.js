@@ -39,6 +39,8 @@ import {
     progressText: document.getElementById("route-progress-text"),
     autoRoute: document.getElementById("auto-route-button"),
     join: document.getElementById("join-button"),
+    musicToggle: document.getElementById("music-toggle"),
+    bgm: document.getElementById("bgm-audio"),
     surrender: document.getElementById("surrender-button"),
     confirm: document.getElementById("confirm-route-button"),
     participantCount: document.getElementById("participant-count"),
@@ -920,6 +922,7 @@ import {
     el.victoryOverlay.hidden = true;
     clearVictoryTimers();
     setCloudsWanted(false);
+    syncMusic();
     renderPlayer();
   }
 
@@ -1032,6 +1035,56 @@ import {
   }
 
   cloudReducedMotion.addEventListener?.("change", syncClouds);
+
+  // --- Calm background music (opt-in, quiet loop) ---------------------------
+  // Plays only while choosing a route or solving: it falls silent on victory
+  // (the fanfare and the train own that moment), on surrender and outside a
+  // game. The preference lives in localStorage and defaults to OFF; a fresh
+  // random track is picked once per game (see joinGame).
+  const BGM_FILES = [1, 2, 3, 4, 5, 6, 7].map((n) => `/static/audio/${n}.mp3`);
+  const BGM_VOLUME = 0.2;
+  const BGM_STORAGE_KEY = "railway:music";
+
+  function readMusicPreference() {
+    try { return window.localStorage.getItem(BGM_STORAGE_KEY) === "1"; } catch { return false; }
+  }
+
+  function writeMusicPreference(wanted) {
+    try { window.localStorage.setItem(BGM_STORAGE_KEY, wanted ? "1" : "0"); } catch { /* storage can be blocked */ }
+  }
+
+  state.musicWanted = readMusicPreference();
+
+  function pickBgmTrack() {
+    el.bgm.src = BGM_FILES[Math.floor(Math.random() * BGM_FILES.length)];
+  }
+
+  function updateMusicToggle() {
+    el.musicToggle.textContent = state.musicWanted ? "🔊" : "🔇";
+    el.musicToggle.setAttribute("aria-pressed", state.musicWanted ? "true" : "false");
+  }
+
+  function syncMusic() {
+    const active = state.musicWanted
+      && ["selecting_route", "playing"].includes(snapshot.player?.state);
+    if (active) {
+      if (!el.bgm.getAttribute("src")) pickBgmTrack();
+      el.bgm.volume = BGM_VOLUME;
+      el.bgm.play()?.catch?.(() => {});
+    } else if (!el.bgm.paused) {
+      el.bgm.pause();
+    }
+  }
+
+  updateMusicToggle();
+  el.musicToggle.addEventListener("click", () => {
+    state.musicWanted = !state.musicWanted;
+    writeMusicPreference(state.musicWanted);
+    updateMusicToggle();
+    // Runs right inside the click gesture: iOS Safari only allows playback
+    // started from a user-gesture handler.
+    syncMusic();
+  });
 
   // --- Teaching bubbles near the assigned start city (4 seconds). ---
   // Shown on entering route selection and on entering the playing state,
@@ -1430,6 +1483,7 @@ import {
     // Clouds live only in the playing state: gone before the victory train
     // starts (this snapshot branch runs earlier than the celebration) and on surrender.
     setCloudsWanted(snapshot.player?.state === "playing");
+    syncMusic();
     const currentSessionId = snapshot.session?.id == null ? null : String(snapshot.session.id);
     if (currentSessionId !== previousSessionId) {
       clearSolvedSegmentAnimations();
@@ -1950,6 +2004,8 @@ import {
       if (!result.session || !result.player) throw new Error(t("error_response"));
       storageRemove(operation.storageKey);
       if (oldSessionId) storageRemove(`railway:draft-route:${oldSessionId}`);
+      // A fresh party, a fresh tune: one random track loops for the whole game.
+      pickBgmTrack();
       state.selectedRouteIds = [];
       state.selectedCityIds = [];
       clearVictoryTimers();

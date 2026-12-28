@@ -482,6 +482,36 @@ body {
   transition: background 120ms ease, transform 120ms ease;
 }
 
+/* The join button shares its row with the square background-music toggle:
+   the main action gives up one toggle-width and stays dominant. */
+.join-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.join-row .game-button {
+  flex: 1;
+  width: auto;
+  margin-top: 0;
+}
+
+/* Scoped with .join-row to out-rank ".join-row .game-button" above. */
+.join-row .music-toggle {
+  flex: 0 0 36px;
+  width: 36px;
+  min-height: 36px;
+  align-self: center;
+  padding: 6px 0;
+  border-radius: 8px;
+  font-size: 16px;
+}
+
+.join-row .music-toggle[aria-pressed="true"] {
+  background: #347e5a;
+}
+}
+
 .game-button:hover:not(:disabled) {
   transform: translateY(-1px);
   background: #125b49;

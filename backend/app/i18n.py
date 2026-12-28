@@ -17,7 +17,7 @@ REQUIRED_KEYS = {
         {
             "html_title", "subtitle", "game_title", "intro", "game_loading",
             "crossword_creating", "loading", "auto_route",
-            "join_button", "surrender_button", "session_summary_label", "mini_crossword_title",
+            "join_button", "surrender_button", "session_summary_label", "mini_crossword_title", "music_toggle",
             "confirm_route_button",
             "leaderboard_title", "participant_count", "leaderboard_empty", "map_panel", "aria_label_main",
             "game_title2", "game_user", "map_help", "map_scroll", "aria_label_cities",

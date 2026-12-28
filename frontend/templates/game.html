@@ -6,11 +6,11 @@
     <meta name="csrf-cookie-name" content="{{ csrf_cookie_name }}">
     <title>{{ html_title }}</title>
     <link rel="stylesheet" href="/static/auth.css">
-    <link rel="stylesheet" href="/static/game.css?v=20261227-2">
+    <link rel="stylesheet" href="/static/game.css?v=20261228-3">
     <link rel="icon" href="/static/favicon.ico" sizes="any">
     <script src="/static/confetti.js" defer></script>
     <script id="i18n-data" type="application/json">{{ {"lang": lang, "js": translations} | tojson }}</script>
-    <script type="module" src="/static/game_sessions.js?v=20261227-2"></script>
+    <script type="module" src="/static/game_sessions.js?v=20261228-1"></script>
   </head>
   <body>
     <main
@@ -44,7 +44,17 @@
                 hidden
               >🤖</button>
             </p>
-            <button class="game-button" id="join-button" type="button" hidden>{{ join_button }}</button>
+            <div class="join-row">
+              <button
+                class="game-button music-toggle"
+                id="music-toggle"
+                type="button"
+                aria-label="{{ music_toggle }}"
+                title="{{ music_toggle }}"
+                aria-pressed="false"
+              >🔇</button>
+              <button class="game-button" id="join-button" type="button" hidden>{{ join_button }}</button>
+            </div>
             <button class="game-button surrender-button" id="surrender-button" type="button" hidden>{{ surrender_button }}</button>
             <button
               class="game-button"
@@ -143,6 +153,7 @@
         hidden
       >
     </div>
+    <audio id="bgm-audio" loop preload="none"></audio>
     <audio id="train-audio" src="/static/train.mp3" preload="auto"></audio>
     <audio id="victory-audio" src="/static/victory.mp3" preload="auto"></audio>
     <audio id="scores-audio" src="/static/scores.mp3" preload="auto"></audio>
